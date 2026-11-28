@@ -87,7 +87,7 @@ function createAdminHandler({storage,telegram,max,email,gallery,hero,priceSync,e
    }
    if(route==='/api/admin/telegram'){
     if(method==='GET'){const provider=event.queryStringParameters?.provider,channel=provider==='email'?email:provider==='max'?max:telegram;if(!channel)fail(503,'Уведомления пока не настроены');return reply(200,await channel.status())}
-    if(method==='POST'){const b=json(1024),channel=b.provider==='email'?email:b.provider==='max'?max:telegram;if(!channel)fail(503,'Уведомления пока не настроены');return reply(200,await channel.action(b.action))}
+    if(method==='POST'){const b=json(1024),channel=b.provider==='email'?email:b.provider==='max'?max:telegram;if(!channel)fail(503,'Уведомления пока не настроены');return reply(200,await channel.action(b.action,b))}
     fail(405,'Метод не поддерживается');
    }
    if(event.queryStringParameters?.view==='price-sync'&&['/api/admin/config','/api/admin/publish'].includes(route)){

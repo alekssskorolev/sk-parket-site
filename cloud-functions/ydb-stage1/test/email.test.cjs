@@ -38,3 +38,65 @@ test('test send is limited and rejects unsupported actions',async()=>{const f=fi
 test('callback without estimate and test mail have no workbook attached',async()=>{
  const f=fixture();f.leads.get('lead-1').estimate=null;f.enqueue();await f.email.flush();assert.equal(f.calls[0].attachments,undefined);assert.match(f.calls[0].html,/tel:/);await f.email.action('test');assert.equal(f.calls[1].attachments,undefined);
 });
+
+test('email recipients add/remove, multi-recipient delivery, flush action, and safe diagnostics',async()=>{
+ let t=1700000000000,broken=false,emailState=null;
+ const jobs=new Map(),calls=[],options=[];
+ const leads=new Map([['lead-1',{id:'lead-1',created:'2026-11-05T12:00:00Z',name:'Тест',phone:'70000000000',comment:'',estimate:{area:20,total:[100,200],preset:'Стандарт',foundation:'Новая фанера 12 мм',pattern:'Ёлка',base:'Ровная стяжка (равнитель)',spec:'Дуб; Новая фанера 12 мм; Лак',partial:false,scope:'',selection:{ownParquet:false,ownSupplies:false},groups:[{title:'Паркет',rows:[{name:'Дуб',quantity:20,unit:'м²',cost:[100,200]}]}]}}]]);
+ const storage={
+  emailPending:async()=>[...jobs].map(([id,p])=>({id,...structuredClone(p)})),
+  emailJob:async(id,fn)=>{const r=fn(structuredClone(jobs.get(id)||null));if(r.value===null)jobs.delete(id);else if(r.value!==undefined)jobs.set(id,r.value);return r.result},
+  emailSettings:async()=>structuredClone(emailState),
+  emailChange:async fn=>{const r=fn(structuredClone(emailState));if(r.value!==undefined)emailState=r.value;return r.result},
+  getLead:async id=>leads.get(id),
+  limit:async()=>true,
+ };
+ const email=createEmail({storage,env:ENV,now:()=>t,createTransport:opt=>{options.push(opt);return {sendMail:async mail=>{calls.push(mail);if(broken){const e=Error('secret '+ENV.SMTP_PASSWORD);e.code='ETIMEDOUT';e.command='CONN';throw e}return {accepted:Array.isArray(mail.to)?mail.to:[mail.to]}},close:()=>{}}}});
+ // Initial fallback from env
+ let st=await email.status();
+ assert.deepEqual(st.recipients,[ENV.EMAIL_TO]);assert.equal(st.recipient,ENV.EMAIL_TO);assert.equal(st.lastError,null);
+ // Add second recipient (normalized) and reject duplicate/invalid
+ st=await email.action('add',{email:' Second@Example.RU '});
+ assert.deepEqual(st.recipients,[ENV.EMAIL_TO,'second@example.ru']);
+ await assert.rejects(email.action('add',{email:'SECOND@example.ru'}),e=>e.status===409);
+ await assert.rejects(email.action('add',{email:'not-an-email'}),e=>e.status===422);
+ // Enqueue with future next (backoff) and flush via action('flush')
+ jobs.set('lead-1',{expires:t+86400000,attempts:2,next:t+999999,leaseUntil:0});
+ broken=true;
+ st=await email.action('flush');
+ assert.equal(st.pending,1);
+ assert.ok(st.lastError&&st.lastError.includes('ETIMEDOUT')&&!st.lastError.includes(ENV.SMTP_PASSWORD));
+ assert.equal(options[0].family,4);assert.equal(options[0].connectionTimeout,5000);assert.equal(options[0].socketTimeout,15000);
+ // Recover and flush again -> delivered to both recipients, lastError cleared, preset & foundation in text
+ broken=false;
+ st=await email.action('flush');
+ assert.equal(st.pending,0);assert.equal(st.lastError,null);assert.ok(st.lastSentAt);
+ assert.deepEqual(calls.at(-1).to,[ENV.EMAIL_TO,'second@example.ru']);
+ assert.match(calls.at(-1).text,/Комплектация: Стандарт/);
+ assert.match(calls.at(-1).text,/Основание: Новая фанера 12 мм/);
+ // Remove recipient (case-insensitive)
+ st=await email.action('remove',{email:'SECOND@EXAMPLE.RU'});
+ assert.deepEqual(st.recipients,[ENV.EMAIL_TO]);
+ await assert.rejects(email.action('remove',{email:'missing@example.ru'}),e=>e.status===404);
+});
+
+test('hasRecipients reads shared storage without stale in-memory cache across instances',async()=>{
+ let emailState=null;
+ const storage={
+  emailPending:async()=>[],
+  emailJob:async()=>false,
+  emailSettings:async()=>structuredClone(emailState),
+  emailChange:async fn=>{const r=fn(structuredClone(emailState));if(r.value!==undefined)emailState=r.value;return r.result},
+  getLead:async()=>null,
+  limit:async()=>true,
+ };
+ const instanceA=createEmail({storage,env:ENV});
+ const instanceB=createEmail({storage,env:ENV});
+ assert.equal(await instanceA.hasRecipients(),true);
+ await instanceA.action('remove',{email:ENV.EMAIL_TO});
+ assert.equal(await instanceA.hasRecipients(),false);
+ assert.equal(await instanceB.hasRecipients(),false);
+ await instanceB.action('add',{email:'new@example.ru'});
+ assert.equal(await instanceA.hasRecipients(),true);
+ assert.deepEqual((await instanceA.status()).recipients,['new@example.ru']);
+});

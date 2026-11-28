@@ -32,7 +32,9 @@
         "wood": "rustic",
         "finish": "eco",
         "pattern": "straight",
-        "foundation": "plywood"
+        "foundation": "plywood",
+        "glue": "glue",
+        "putty": "putty"
       },
       {
         "id": "standard",
@@ -43,7 +45,9 @@
         "wood": "natur",
         "finish": "eco",
         "pattern": "herringbone",
-        "foundation": "plywood"
+        "foundation": "plywood",
+        "glue": "glue",
+        "putty": "putty"
       },
       {
         "id": "premium",
@@ -54,7 +58,9 @@
         "wood": "radial",
         "finish": "premium",
         "pattern": "herringbone",
-        "foundation": "plywood"
+        "foundation": "plywood",
+        "glue": "glue",
+        "putty": "putty"
       }
     ],
     "woods": [

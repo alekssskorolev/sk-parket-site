@@ -17,17 +17,29 @@ export const defaultExclusions='В расчёт входят выбранные 
 export function calculationExclusions(c){return c.exclusions===legacyExclusions?defaultExclusions:c.exclusions}
 function defaultPresets(c){
  const pick=(key,id)=>c[key]?.some(x=>x.id===id&&x.active)?id:(c.defaults?.[key]||c[key]?.find(x=>x.active)?.id||null);
+ const pickItem=id=>c.items?.some(x=>x.id===id&&x.active&&x.kind==='material')?id:null;
+ const glue=pickItem('glue'),putty=pickItem('putty');
  return [
-  {id:'econom',name:'Эконом',note:'Базовый комплект для спокойного бюджета',active:true,isDefault:false,wood:pick('woods','rustic'),finish:pick('finishes','eco'),pattern:pick('patterns','straight'),foundation:pick('foundations','plywood')},
-  {id:'standard',name:'Стандарт',note:'Оптимальный баланс цены и износостойкости',active:true,isDefault:true,wood:pick('woods','natur'),finish:pick('finishes','eco'),pattern:pick('patterns','herringbone'),foundation:pick('foundations','plywood')},
-  {id:'premium',name:'Премиум',note:'Отборный паркет и 2-компонентный лак',active:true,isDefault:false,wood:pick('woods','radial'),finish:pick('finishes','premium'),pattern:pick('patterns','herringbone'),foundation:pick('foundations','plywood')}
+  {id:'econom',name:'Эконом',note:'Базовый комплект для спокойного бюджета',active:true,isDefault:false,wood:pick('woods','rustic'),finish:pick('finishes','eco'),pattern:pick('patterns','straight'),foundation:pick('foundations','plywood'),...(glue?{glue}:{}),...(putty?{putty}:{})},
+  {id:'standard',name:'Стандарт',note:'Оптимальный баланс цены и износостойкости',active:true,isDefault:true,wood:pick('woods','natur'),finish:pick('finishes','eco'),pattern:pick('patterns','herringbone'),foundation:pick('foundations','plywood'),...(glue?{glue}:{}),...(putty?{putty}:{})},
+  {id:'premium',name:'Премиум',note:'Отборный паркет и 2-компонентный лак',active:true,isDefault:false,wood:pick('woods','radial'),finish:pick('finishes','premium'),pattern:pick('patterns','herringbone'),foundation:pick('foundations','plywood'),...(glue?{glue}:{}),...(putty?{putty}:{})}
  ];
+}
+function fillPresetMaterials(c){
+ const hasGlue=c.items?.some(x=>x.id==='glue'&&x.active&&x.kind==='material');
+ const hasPutty=c.items?.some(x=>x.id==='putty'&&x.active&&x.kind==='material');
+ for(const p of c.presets){
+  if(!['econom','standard','premium'].includes(p?.id))continue;
+  if(!('glue' in p)&&hasGlue)p.glue='glue';
+  if(!('putty' in p)&&hasPutty)p.putty='putty';
+ }
 }
 export function normalizeConfig(raw){
  if(!raw||typeof raw!=='object')return raw;
  const c=structuredClone(raw);
  if(c.calcModelVersion>=2){
   if(!Array.isArray(c.presets))c.presets=defaultPresets(c);
+  else fillPresetMaterials(c);
   return c;
  }
  if(!Array.isArray(c.items))c.items=[];
@@ -111,6 +123,15 @@ export function validateConfig(c) {
      if(p.active&&!target.active)fail('В активном пресете выбран отключённый вариант: '+p.name);
     }
    }
+   for(const field of ['glue','putty']){
+    const val=p[field];
+    if(val!==undefined&&val!==null&&val!==''){
+     hasParam=true;
+     const target=ids.get(val);
+     if(!target||target.kind!=='material')fail('Пресет ссылается на неизвестный материал: '+p.name);
+     if(p.active&&!target.active)fail('В активном пресете выбран отключённый материал: '+p.name);
+    }
+   }
    if(p.active&&!hasParam)fail('Выберите хотя бы один параметр для активного пресета: '+p.name);
   }
  }
@@ -126,6 +147,11 @@ export function calculate(rawConfig,s) {
  const find=(key,id)=>{const x=c[key].find(x=>x.id===id&&x.active);if(!x)throw new InputError('Вариант больше недоступен: '+key);return x};
  const area=Number(s.area);if(!Number.isFinite(area)||area<1||area>10000)throw new InputError('Площадь от 1 до 10 000 м²');
  const wood=find('woods',s.wood),finish=find('finishes',s.finish),pattern=find('patterns',s.pattern),base=find('bases',s.base),foundation=find('foundations',s.foundation);
+ const selectedGlue=s.glue?c.items.find(x=>x.id===s.glue&&x.active&&x.kind==='material'):null;
+ if(s.glue&&!selectedGlue)throw new InputError('Вариант больше недоступен: glue');
+ const selectedPutty=s.putty?c.items.find(x=>x.id===s.putty&&x.active&&x.kind==='material'):null;
+ if(s.putty&&!selectedPutty)throw new InputError('Вариант больше недоступен: putty');
+ const presetObj=s.preset&&Array.isArray(c.presets)?c.presets.find(p=>p.id===s.preset)||null:null;
  const isExisting=base.mode==='existing';
  const isFoundationIndividual=base.mode==='choose'&&!!foundation.individual;
  const isPlywood=base.mode==='choose'&&!isFoundationIndividual&&(foundation.id==='plywood'||(foundation.recipe||[]).some(id=>id==='ply-sheet'||id==='ply-mount'));
@@ -158,7 +184,14 @@ export function calculate(rawConfig,s) {
   if(isDirect){for(const id of ['prime-work','primer'])if(c.items.some(x=>x.id===id&&x.active))addItem(id);}
  }
  add('Укладка · '+pattern.name,area+' м² · '+pattern.note,pattern.price,area,'work','work',false,pattern.individual);
- for(const id of c.common)addItem(id);
+ let glueApplied=false,puttyApplied=false;
+ for(const id of c.common){
+  if(id==='glue'&&selectedGlue){addItem(selectedGlue.id);glueApplied=true;continue}
+  if(id==='putty'&&selectedPutty){addItem(selectedPutty.id);puttyApplied=true;continue}
+  addItem(id);
+ }
+ if(selectedGlue&&!glueApplied)addItem(selectedGlue.id);
+ if(selectedPutty&&!puttyApplied)addItem(selectedPutty.id);
  const packs=Math.ceil(area/finish.coverage-1e-8);
  if(finish.pricingMode==='area'){const m=materialData(finish,'finishes');add('Лак · '+finish.name,area+' м² · расход '+q(m.usage)+' л/м² на все 3 слоя · '+finish.spec,finish.areaPrice,area,'material','chem',!!s.ownSupplies,false,'м²')}else add('Лак · '+finish.name,packs+' уп. × '+finish.packSize+' л · '+finish.spec+' · 1 уп. на '+finish.coverage+' м² на весь цикл',finish.price,packs,'material','chem',!!s.ownSupplies,false,'уп.');
  const total=rows.reduce((a,x)=>x.cost?[a[0]+x.cost[0],a[1]+x.cost[1]]:a,[0,0]);
@@ -169,5 +202,6 @@ export function calculate(rawConfig,s) {
  const foundationIndividual=isFoundationIndividual;
  const partial=patternIndividual||foundationIndividual;
  const hasPending=rows.some(x=>x.pending);
- return {total,groups,scope,partial,patternIndividual,foundationIndividual,hasPending,area,pattern:pattern.name,base:base.name,spec:wood.name+' · '+wood.spec+'; '+(base.mode==='existing'?base.name:foundation.name)+'; '+finish.name,selection:{area,wood:wood.id,finish:finish.id,pattern:pattern.id,base:base.id,foundation:foundation.id,ownParquet:!!s.ownParquet,ownSupplies:!!s.ownSupplies}};
+ const foundationName=base.mode==='existing'?base.name:foundation.name;
+ return {total,groups,scope,partial,patternIndividual,foundationIndividual,hasPending,area,pattern:pattern.name,base:base.name,foundation:foundationName,preset:presetObj?presetObj.name:null,spec:wood.name+' · '+wood.spec+'; '+foundationName+'; '+finish.name,selection:{area,wood:wood.id,finish:finish.id,pattern:pattern.id,base:base.id,foundation:foundation.id,ownParquet:!!s.ownParquet,ownSupplies:!!s.ownSupplies,...(selectedGlue?{glue:selectedGlue.id}:{}),...(selectedPutty?{putty:selectedPutty.id}:{}),...(presetObj?{preset:presetObj.id}:{})}};
 }

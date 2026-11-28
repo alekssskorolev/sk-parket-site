@@ -38,6 +38,12 @@ function checkedSelection(value) {
     if (typeof value[key] !== 'string' || !/^[-a-z0-9]{1,50}$/.test(value[key])) fail(422, 'Проверьте вариант: ' + key);
     result[key] = value[key];
   }
+  for (const key of ['glue', 'putty', 'preset']) {
+    if (value[key] !== undefined) {
+      if (typeof value[key] !== 'string' || !/^[-a-z0-9]{1,50}$/.test(value[key])) fail(422, 'Проверьте вариант: ' + key);
+      result[key] = value[key];
+    }
+  }
   for (const key of ['ownParquet', 'ownSupplies']) {
     if (value[key] !== undefined && typeof value[key] !== 'boolean') fail(422, 'Проверьте параметр: ' + key);
     result[key] = value[key] || false;

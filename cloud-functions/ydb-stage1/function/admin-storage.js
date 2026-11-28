@@ -73,6 +73,8 @@ function createAdminStorage(getDriver,seed){
   },
   async emailPending(){await ensure();return (await query('DECLARE $now AS Timestamp; SELECT id,payload FROM sk_email_outbox WHERE expires>$now ORDER BY expires ASC LIMIT 50;',{$now:V.timestamp(new Date())})).map(x=>({id:x.id,...parse(x.payload)}))},
   emailJob:(id,fn)=>mutate('sk_email_outbox',id,fn),
+  emailSettings:()=>read('sk_admin_state','email'),
+  emailChange:fn=>mutate('sk_admin_state','email',fn),
   async maxPending(){await ensure();return (await query('DECLARE $now AS Timestamp; SELECT id,payload FROM sk_max_outbox WHERE expires>$now ORDER BY expires ASC LIMIT 50;',{$now:V.timestamp(new Date())})).map(x=>({id:x.id,...parse(x.payload)}))},
   maxJob:(id,fn)=>mutate('sk_max_outbox',id,fn),
   maxSettings:()=>read('sk_admin_state','max'),

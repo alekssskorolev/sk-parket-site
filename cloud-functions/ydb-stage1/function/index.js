@@ -30,7 +30,7 @@ module.exports.handler=async function(event={},context){
   const publicAPI=createPublicHandler({storage:adminStorage,telegram:notifications,email,gallery,hero,priceSync,...engine});
   return async(e,c)=>{
    objects.credentials(c);
-   if(isTimerEvent(e)){await Promise.all([telegram.flush(1),max.flush(1),email.flush(1),priceSync.scheduled().catch(()=>{}),gallery.cleanup().catch(()=>{})]);return {ok:true}}
+   if(isTimerEvent(e)){await Promise.all([telegram.flush(1).catch(()=>{}),max.flush(1).catch(()=>{}),email.flush(3).catch(()=>{}),priceSync.scheduled().catch(()=>{}),gallery.cleanup().catch(()=>{})]);return {ok:true}}
    const result=await admin(e,c);if(result)return result;
    const route=e.queryStringParameters?.route||e.path||e.rawPath||'/health';
    if(route==='/health'){try{await raw.check();await adminStorage.ensure();await galleryStorage.ensure();return {statusCode:200,headers:{'Content-Type':'application/json','Cache-Control':'no-store'},body:JSON.stringify({ok:true,database:'connected',stage:'cloud-site',maxConfigured:!!max.ready(),leadsEnabled:intakeEnabled(process.env)})}}catch{return {statusCode:503,body:JSON.stringify({ok:false,error:'Database unavailable'})}}}

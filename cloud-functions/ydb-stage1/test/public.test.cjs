@@ -44,13 +44,25 @@ test('base64 integration requests work',async()=>{const f=await fixture();assert
 test('commit failure gives no false success and leaks no internal data',async()=>{const f=await fixture();f.storage.insertLeadOnce=async()=>{throw Error('secret-database-error')};const r=await f.h(ev());assert.equal(r.statusCode,503);assert.ok(!r.body.includes('secret-database-error'));assert.equal(data(r).ok,false)});
 test('phone normalized consistently',async()=>{const f=await fixture();assert.equal((await f.h(ev({...valid(),phone:'8 (900) 000-00-00'}))).statusCode,201);assert.equal(f.orders[0].phone,'79000000000')});
 test('Telegram failure after database commit cannot fail a saved submission',async()=>{const f=await fixture();let notified=false,enqueued=false;const original=f.storage.insertLeadOnce;f.storage.insertLeadOnce=async(...args)=>{enqueued=args[4];return original(...args)};const handler=createPublicHandler({storage:f.storage,env:{LEADS_ENABLED:'true',PRIVACY_OPERATOR_CONFIRMED:'yes',CONSENT_VERSION:'fixture-v1'},telegram:{ready:()=>true,flush:async()=>{assert.equal(f.orders.length,1);notified=true;throw Error('provider failure')}}});const r=await handler(ev());assert.equal(r.statusCode,201);assert.equal(enqueued,true);assert.equal(notified,true);assert.ok(!r.body.includes('provider failure'))});
-test('email is queued alongside MAX without SMTP on the submission path; retry does not enqueue again',async()=>{
- const f=await fixture();let writes=0;
+test('email is queued and flushed in parallel with MAX without failing submission; retry does not enqueue or flush again',async()=>{
+ const f=await fixture();let writes=0,emailFlushes=0;
  const original=f.storage.insertLeadOnce;f.storage.insertLeadOnce=async(...args)=>{writes++;assert.equal(args[4],'max');assert.equal(args[5],true);return original(...args)};
- const handler=createPublicHandler({storage:f.storage,env:{LEADS_ENABLED:'true',PRIVACY_OPERATOR_CONFIRMED:'yes',CONSENT_VERSION:'fixture-v1'},email:{ready:()=>true,flush:async()=>{throw Error('SMTP must only run on timer')}},telegram:{ready:()=>'max',flush:async()=>{}},now:()=>new Date('2026-01-01')});
- assert.equal((await handler(ev())).statusCode,201);assert.equal((await handler(ev())).statusCode,200);assert.equal(writes,1);assert.equal(f.orders.length,1);
+ const handler=createPublicHandler({storage:f.storage,env:{LEADS_ENABLED:'true',PRIVACY_OPERATOR_CONFIRMED:'yes',CONSENT_VERSION:'fixture-v1'},email:{ready:()=>true,flush:async()=>{emailFlushes++;throw Error('SMTP transient failure')}},telegram:{ready:()=>'max',flush:async()=>{}},now:()=>new Date('2026-01-01')});
+ assert.equal((await handler(ev())).statusCode,201);assert.equal((await handler(ev())).statusCode,200);assert.equal(writes,1);assert.equal(emailFlushes,1);assert.equal(f.orders.length,1);
 });
 test('gallery manifest is public but drafts and unapproved origins cannot retrieve photos',async()=>{const handler=createPublicHandler({storage:{},gallery:{manifest:async()=>({configured:false,items:[]}),image:async()=>{throw Object.assign(Error('Фотография не найдена'),{status:404,publicError:true})}}});const r=await handler(ev(undefined,{path:'/api/gallery',httpMethod:'GET'}));assert.equal(r.statusCode,200);assert.equal(data(r).configured,false);assert.equal((await handler(ev(undefined,{path:'/api/gallery/images/11111111-1111-4111-8111-111111111111',httpMethod:'GET'}))).statusCode,404);assert.equal((await handler(ev(undefined,{path:'/api/gallery',httpMethod:'GET',headers:{Origin:'https://evil.test'}}))).statusCode,403)});
 
 test('phone display preserves original punctuation and canonical formatting retries stay idempotent',async()=>{const f=await fixture();const b={...valid(),phone:'+7 (911)987-67-55'};assert.equal((await f.h(ev(b))).statusCode,201);assert.equal(f.orders[0].phone,'79119876755');assert.equal(f.orders[0].rawPhone,b.phone);assert.equal((await f.h(ev({...b,phone:'89119876755'}))).statusCode,200);assert.equal(f.orders.length,1);assert.equal(f.orders[0].rawPhone,b.phone)});
 test('GET /api/config normalizes legacy published config without mutating stored object',async()=>{const f=await fixture();const legacy=structuredClone(seed);delete legacy.calcModelVersion;delete legacy.presets;legacy.defaults.bases='screed';legacy.items=legacy.items.filter(x=>x.id!=='screed-level');const snap=JSON.stringify(legacy);f.storage.current=async()=>({version:16,config:legacy});const r=await f.h(ev(undefined,{path:'/api/config',httpMethod:'GET'}));assert.equal(r.statusCode,200);const cfg=data(r).config;assert.equal(cfg.calcModelVersion,2);assert.equal(cfg.defaults.bases,'flat-screed');assert.equal(cfg.presets.length,3);assert.ok(cfg.items.some(x=>x.id==='screed-level'));assert.equal(JSON.stringify(legacy),snap)});
+test('selection accepts optional glue, putty, and preset fields and rejects malformed values',async()=>{
+ const f=await fixture();
+ const ok=await f.h(ev({...valid(),selection:{...selection(),glue:'glue',putty:'putty',preset:'standard'},version:1}));
+ assert.equal(ok.statusCode,201);
+ assert.equal(f.orders[0].estimate.preset,'Стандарт');
+ assert.equal(f.orders[0].estimate.foundation,'Новая фанера 12 мм');
+ assert.equal(f.orders[0].estimate.selection.glue,'glue');
+ assert.equal(f.orders[0].estimate.selection.putty,'putty');
+ assert.equal(f.orders[0].estimate.selection.preset,'standard');
+ const bad=await f.h(ev({...valid(),requestId:'11111111-1111-4111-8111-111111111111',selection:{...selection(),glue:'BAD!'},version:1}));
+ assert.equal(bad.statusCode,422);
+});

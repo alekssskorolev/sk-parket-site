@@ -2,16 +2,27 @@
 const {randomBytes,createHash}=require('node:crypto');
 const nodemailer=require('nodemailer');
 const address=x=>typeof x==='string'&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(x)&&x.length<=254;
+const normalizeEmail=x=>typeof x==='string'?x.trim().toLowerCase():'';
 const fail=(status,message)=>{throw Object.assign(Error(message),{status,publicError:true})};
 const money=range=>range.map(x=>Number(x).toLocaleString('ru-RU')).join(' — ')+' ₽';
 const escapeHTML=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function safeError(err){
+ if(err?.message==='Not accepted')return 'Почтовый сервер не принял адрес получателя';
+ const cmd=typeof err?.command==='string'&&/^[A-Z0-9 _-]{1,24}$/i.test(err.command)?err.command:'';
+ const respCode=Number.isInteger(err?.responseCode)?String(err.responseCode):'';
+ const code=typeof err?.code==='string'&&/^[A-Z0-9_-]{1,32}$/i.test(err.code)?err.code:'';
+ const parts=[cmd?'этап '+cmd:'',respCode?'код '+respCode:'',code&&code!==respCode?code:''].filter(Boolean);
+ return parts.length?'Ошибка SMTP ('+parts.join(', ')+')':'Ошибка соединения с почтовым сервером';
+}
 function leadText(lead,origin){
  const lines=['Новая заявка на сайте SK Паркет.','','Имя: '+(lead.name||'Не указано'),'Телефон: +'+lead.phone,'Комментарий: '+(lead.comment||'Не указан')];
  if(lead.estimate){
   const e=lead.estimate;lines.push('','Предварительный расчёт:');
   if(e.area!==undefined)lines.push('Площадь: '+e.area+' м²');
+  if(e.preset)lines.push('Комплектация: '+e.preset);
   if(e.pattern)lines.push('Рисунок: '+e.pattern);
   if(e.base)lines.push('Текущий пол: '+e.base);
+  if(e.foundation)lines.push('Основание: '+e.foundation);
   if(e.spec)lines.push('Материалы и основание: '+e.spec);
   if(e.selection){lines.push('Паркет клиента: '+(e.selection.ownParquet?'да':'нет'),'Расходники клиента: '+(e.selection.ownSupplies?'да':'нет'));}
   for(const group of e.groups||[]){
@@ -34,32 +45,121 @@ function leadHtml(lead,origin){
  return '<!doctype html><html lang="ru"><meta charset="utf-8"><body><div style="font-family:Arial,sans-serif;white-space:pre-wrap;line-height:1.5">'+content+'</div></body></html>';
 }
 async function leadAttachment(lead){
- const {leadWorkbook}=await import('./admin-public/lead-export.js');
+ const {leadWorkbook}=await import('./lead-export.mjs');
  const workbook=leadWorkbook(lead);
  return {filename:'Заявка-'+String(lead.id).replace(/[^a-zA-Z0-9_-]/g,'')+'-смета.xlsx',content:Buffer.from(await workbook.arrayBuffer()),contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
 }
 function createEmail({storage,env=process.env,createTransport=nodemailer.createTransport,now=()=>Date.now()}){
- const ready=()=>env.EMAIL_ENABLED==='true'&&address(env.EMAIL_TO)&&address(env.SMTP_USER)&&/@(?:mail|bk|list|inbox|internet)\.ru$/i.test(env.SMTP_USER)&&typeof env.SMTP_PASSWORD==='string'&&env.SMTP_PASSWORD.length>0&&/^https:\/\/[a-z0-9.-]+$/.test(env.ADMIN_ORIGIN||'');
+ const smtpReady=()=>env.EMAIL_ENABLED==='true'&&address(env.SMTP_USER)&&/@(?:mail|bk|list|inbox|internet)\.ru$/i.test(env.SMTP_USER)&&typeof env.SMTP_PASSWORD==='string'&&env.SMTP_PASSWORD.length>0&&/^https:\/\/[a-z0-9.-]+$/.test(env.ADMIN_ORIGIN||'');
+ const fallbackRecipients=()=>address(env.EMAIL_TO)?[env.EMAIL_TO]:[];
+ const ready=()=>smtpReady()&&address(env.EMAIL_TO);
+ function uniqueValid(list){
+  const seen=new Set(),out=[];
+  for(const item of list){
+   if(!address(item))continue;
+   const key=item.toLowerCase();
+   if(seen.has(key))continue;
+   seen.add(key);out.push(item);
+   if(out.length>=10)break;
+  }
+  return out;
+ }
+ async function loadState(){
+  const stored=storage.emailSettings?await storage.emailSettings():null;
+  const recipients=Array.isArray(stored?.recipients)?uniqueValid(stored.recipients):fallbackRecipients();
+  return {
+   recipients,
+   lastError:typeof stored?.lastError==='string'&&stored.lastError?stored.lastError:null,
+   lastSentAt:typeof stored?.lastSentAt==='string'&&stored.lastSentAt?stored.lastSentAt:null,
+  };
+ }
+ async function hasRecipients(){if(!smtpReady())return false;return (await loadState()).recipients.length>0}
+ async function saveDiagnostic(patch){
+  if(!storage.emailChange)return;
+  try{await storage.emailChange(p=>({value:{...(p||{}),...patch},result:true}))}catch{}
+ }
  async function send(lead){
-  if(!ready())fail(503,'Почта не подключена. Настройте пароль приложения в Lockbox.');
-  const transport=createTransport({host:'smtp.mail.ru',port:465,secure:true,auth:{user:env.SMTP_USER,pass:env.SMTP_PASSWORD},connectionTimeout:3000,greetingTimeout:3000,socketTimeout:5000,dnsTimeout:2000,tls:{minVersion:'TLSv1.2',rejectUnauthorized:true},logger:false,debug:false,disableFileAccess:true,disableUrlAccess:true});
+  if(!smtpReady())fail(503,'Почта не подключена. Настройте пароль приложения в Lockbox.');
+  const state=await loadState();
+  const recipients=state.recipients;
+  if(!recipients.length)fail(503,'Добавьте хотя бы один адрес получателя почты.');
+  const transport=createTransport({host:'smtp.mail.ru',port:465,secure:true,family:4,auth:{user:env.SMTP_USER,pass:env.SMTP_PASSWORD},connectionTimeout:5000,greetingTimeout:5000,socketTimeout:15000,dnsTimeout:4000,tls:{minVersion:'TLSv1.2',rejectUnauthorized:true},logger:false,debug:false,disableFileAccess:true,disableUrlAccess:true});
   try{
    const id=lead?createHash('sha256').update(lead.id).digest('hex'):randomBytes(16).toString('hex');
    const extra=lead?{html:leadHtml(lead,env.ADMIN_ORIGIN),...(lead.estimate?{attachments:[await leadAttachment(lead)]}:{})}:{};
-   const result=await transport.sendMail({...extra,from:{name:'SK Паркет',address:env.SMTP_USER},to:env.EMAIL_TO,subject:lead?'Новая заявка — SK Паркет':'Проверка почты — SK Паркет',messageId:'<skparket-'+id+'@'+env.SMTP_USER.split('@')[1]+'>',text:lead?leadText(lead,env.ADMIN_ORIGIN):'SK Паркет: проверка уведомлений. Новая заявка не создавалась.\n\nОткрыть заявки: '+env.ADMIN_ORIGIN+'/admin'});
-   if(!result.accepted?.some(x=>String(x).toLowerCase()===env.EMAIL_TO.toLowerCase()))throw Error('Not accepted');
-  }catch{fail(503,'Почтовый сервер не принял письмо. Проверьте пароль приложения и повторите позже.');}
+   const to=recipients.length===1?recipients[0]:recipients;
+   const result=await transport.sendMail({...extra,from:{name:'SK Паркет',address:env.SMTP_USER},to,subject:lead?'Новая заявка — SK Паркет':'Проверка почты — SK Паркет',messageId:'<skparket-'+id+'@'+env.SMTP_USER.split('@')[1]+'>',text:lead?leadText(lead,env.ADMIN_ORIGIN):'SK Паркет: проверка уведомлений. Новая заявка не создавалась.\n\nОткрыть заявки: '+env.ADMIN_ORIGIN+'/admin'});
+   const accepted=new Set((result.accepted||[]).map(x=>String(x).toLowerCase()));
+   const matched=recipients.filter(r=>accepted.has(r.toLowerCase()));
+   if(!matched.length)throw Error('Not accepted');
+   const partialError=matched.length<recipients.length?'Часть адресов не принята почтовым сервером':null;
+   await saveDiagnostic({lastError:partialError,lastSentAt:new Date(now()).toISOString()});
+  }catch(err){
+   await saveDiagnostic({lastError:safeError(err)});
+   fail(503,'Почтовый сервер не принял письмо. Проверьте пароль приложения и повторите позже.');
+  }
   finally{transport.close();}
  }
- async function status(){return {ready:ready(),recipient:env.EMAIL_TO||null,sender:env.SMTP_USER||null,pending:(await storage.emailPending()).length}}
- async function action(action){
-  if(action!=='test')fail(400,'Неизвестное действие почты');
-  if(!await storage.limit('email-test',12,3600000,now()))fail(429,'Повторите проверку почты позже');
-  await send(null);return {ok:true};
+ async function status(){
+  const state=await loadState();
+  return {
+   ready:smtpReady()&&state.recipients.length>0,
+   recipient:state.recipients[0]||null,
+   recipients:state.recipients,
+   sender:env.SMTP_USER||null,
+   pending:(await storage.emailPending()).length,
+   lastError:state.lastError,
+   lastSentAt:state.lastSentAt,
+  };
  }
- // Only the private timer sends queued mail; SMTP latency never delays accepting a lead.
+ async function action(action,data={}){
+  if(action==='test'){
+   if(!await storage.limit('email-test',12,3600000,now()))fail(429,'Повторите проверку почты позже');
+   await send(null);return {ok:true,...(await status())};
+  }
+  if(action==='add'){
+   if(!storage.emailChange)fail(503,'Управление списком почт недоступно');
+   const nextEmail=normalizeEmail(data?.email);
+   if(!address(nextEmail))fail(422,'Укажите корректный адрес почты');
+   await storage.emailChange(p=>{
+    const cur=Array.isArray(p?.recipients)?uniqueValid(p.recipients):fallbackRecipients();
+    if(cur.some(x=>x.toLowerCase()===nextEmail))fail(409,'Этот адрес уже добавлен');
+    if(cur.length>=10)fail(422,'Можно добавить не более 10 адресов');
+    return {value:{...(p||{}),recipients:[...cur,nextEmail]},result:true};
+   });
+   return await status();
+  }
+  if(action==='remove'){
+   if(!storage.emailChange)fail(503,'Управление списком почт недоступно');
+   const target=normalizeEmail(data?.email);
+   if(!target)fail(422,'Укажите адрес почты');
+   await storage.emailChange(p=>{
+    const cur=Array.isArray(p?.recipients)?uniqueValid(p.recipients):fallbackRecipients();
+    const next=cur.filter(x=>x.toLowerCase()!==target);
+    if(next.length===cur.length)fail(404,'Адрес не найден');
+    return {value:{...(p||{}),recipients:next},result:true};
+   });
+   return await status();
+  }
+  if(action==='flush'){
+   if(!await storage.limit('email-flush',12,3600000,now()))fail(429,'Повторите отправку ожидающих писем позже');
+   for(const job of await storage.emailPending()){
+    if(job.expires<=now()||job.leaseUntil>now())continue;
+    await storage.emailJob(job.id,p=>{
+     if(!p||p.expires<=now()||p.leaseUntil>now())return {result:false};
+     return {value:{...p,next:0},result:true};
+    });
+   }
+   await flush(5);
+   return await status();
+  }
+  fail(400,'Неизвестное действие почты');
+ }
  async function flush(max=1){
-  if(!ready())return;let processed=0;
+  if(!smtpReady())return;
+  const state=await loadState();
+  if(!state.recipients.length)return;
+  let processed=0;
   for(const job of await storage.emailPending()){
    if(processed>=max)break;if(job.next>now()||job.leaseUntil>now()||job.expires<=now())continue;
    const lease=randomBytes(16).toString('hex');
@@ -75,6 +175,6 @@ function createEmail({storage,env=process.env,createTransport=nodemailer.createT
    }
   }
  }
- return {ready,status,action,flush};
+ return {ready,hasRecipients,status,action,flush};
 }
 module.exports={createEmail,leadText,leadHtml};

@@ -157,14 +157,21 @@ test('validateConfig allows price=0 only for work items and validates presets an
  const badInd=structuredClone(c);badInd.foundations[0].individual='yes';assert.throws(()=>validateConfig(badInd));
  const badVer=structuredClone(c);badVer.calcModelVersion=0;assert.throws(()=>validateConfig(badVer));
  // Valid preset with partial nulls, but active preset with zero params rejected (inactive allowed)
- const nullPreset=structuredClone(c);nullPreset.presets[0].wood=null;nullPreset.presets[0].foundation='';validateConfig(nullPreset);
+ const nullPreset=structuredClone(c);nullPreset.presets[0].wood=null;nullPreset.presets[0].foundation='';nullPreset.presets[0].glue=null;nullPreset.presets[0].putty=null;validateConfig(nullPreset);
  nullPreset.presets[0].finish=null;nullPreset.presets[0].pattern=null;
  assert.throws(()=>validateConfig(nullPreset),/Выберите хотя бы один параметр для активного пресета/);
- nullPreset.presets[0].active=false;validateConfig(nullPreset);
+ nullPreset.presets[0].glue='glue';validateConfig(nullPreset);
+ nullPreset.presets[0].glue=null;nullPreset.presets[0].active=false;validateConfig(nullPreset);
  // Duplicate preset id
  const dupPreset=structuredClone(c);dupPreset.presets.push({...dupPreset.presets[0]});assert.throws(()=>validateConfig(dupPreset));
  // Unknown reference
  const unkPreset=structuredClone(c);unkPreset.presets[0].wood='missing';assert.throws(()=>validateConfig(unkPreset));
+ // Glue / putty validation in presets (must be material item, active if preset is active)
+ const badGlue=structuredClone(c);badGlue.presets[0].glue='missing-glue';assert.throws(()=>validateConfig(badGlue),/материал/);
+ const workGlue=structuredClone(c);workGlue.presets[0].glue='sand-work';assert.throws(()=>validateConfig(workGlue),/материал/);
+ const inactiveGlue=structuredClone(c);inactiveGlue.items.push({...c.items.find(x=>x.id==='glue'),id:'glue-old',name:'Старый клей',active:false});inactiveGlue.presets[0].glue='glue-old';
+ assert.throws(()=>validateConfig(inactiveGlue),/отключённый материал/);
+ inactiveGlue.presets[0].active=false;validateConfig(inactiveGlue);
  // Inactive reference in active preset vs inactive preset
  const inactiveRef=structuredClone(c);inactiveRef.woods.find(x=>x.id==='rustic').active=false;
  assert.throws(()=>validateConfig(inactiveRef));
@@ -172,18 +179,86 @@ test('validateConfig allows price=0 only for work items and validates presets an
  // Empty presets array rejected
  const emptyPresets=structuredClone(c);emptyPresets.presets=[];assert.throws(()=>validateConfig(emptyPresets));
 });
-test('lead-export classifies new and legacy group titles without kind',async()=>{
- const blob=leadWorkbook({id:'test-1',created:'2026-11-28T10:00:00Z',name:'Иван',phone:'79990000000',estimate:{partial:false,groups:[
-  {title:'Паркет',rows:[{name:'Дуб · натур',quantity:20,unit:'м²',cost:[50000,60000]}]},
+test('presets glue/putty substitution, estimate.preset and estimate.foundation, and v2 normalization',()=>{
+ const c=seed();
+ c.margins={workLow:0,workHigh:0,materialLow:0,materialHigh:0};
+ const altGlue={...c.items.find(x=>x.id==='glue'),id:'glue-alt',name:'Клей альтернативный',price:12000};
+ const altPutty={...c.items.find(x=>x.id==='putty'),id:'putty-alt',name:'Шпаклёвка альтернативная',price:16000};
+ c.items.push(altGlue,altPutty);
+ c.presets.find(p=>p.id==='premium').glue='glue-alt';
+ c.presets.find(p=>p.id==='premium').putty='putty-alt';
+ validateConfig(c);
+ const r=calculate(c,{...select(c),glue:'glue-alt',putty:'putty-alt',preset:'premium'});
+ assert.equal(r.preset,'Премиум');
+ assert.equal(r.foundation,'Новая фанера 12 мм');
+ assert.equal(r.selection.glue,'glue-alt');
+ assert.equal(r.selection.putty,'putty-alt');
+ assert.equal(r.selection.preset,'premium');
+ const matNames=r.groups.find(g=>g.title==='Материалы').rows.map(x=>x.name);
+ assert.ok(matNames.includes('Клей альтернативный'));
+ assert.ok(matNames.includes('Шпаклёвка альтернативная'));
+ assert.ok(!matNames.includes('Клей для паркета · Berger M1X'));
+ assert.ok(!matNames.includes('Шпаклёвочный состав · Berger'));
+ // When glue/putty not in c.common, selected glue/putty are still added
+ const noCommon=structuredClone(c);noCommon.common=noCommon.common.filter(id=>id!=='glue'&&id!=='putty');
+ const rNoCommon=calculate(noCommon,{...select(noCommon),glue:'glue-alt',putty:'putty-alt'});
+ const ncMats=rNoCommon.groups.find(g=>g.title==='Материалы').rows.map(x=>x.name);
+ assert.ok(ncMats.includes('Клей альтернативный')&&ncMats.includes('Шпаклёвка альтернативная'));
+ // Existing base reports base.name as foundation; unknown preset yields null without throwing
+ const rReady=calculate(c,{...select(c),base:'ready',preset:'unknown-preset'});
+ assert.equal(rReady.foundation,'Фанера уже уложена');
+ assert.equal(rReady.preset,null);
+ assert.equal(rReady.selection.preset,undefined);
+ // Invalid glue/putty rejected
+ assert.throws(()=>calculate(c,{...select(c),glue:'sand-work'}),/Вариант больше недоступен: glue/);
+ assert.throws(()=>calculate(c,{...select(c),putty:'missing'}),/Вариант больше недоступен: putty/);
+ // normalizeConfig adds glue/putty to v2 default presets lacking keys, without overwriting explicit null
+ const v2Old=seed();
+ delete v2Old.presets[0].glue;delete v2Old.presets[0].putty;
+ v2Old.presets[1].glue=null;v2Old.presets[1].putty='putty-alt';
+ v2Old.items.push(altPutty);
+ const v2Norm=normalizeConfig(v2Old);
+ assert.equal(v2Norm.presets[0].glue,'glue');assert.equal(v2Norm.presets[0].putty,'putty');
+ assert.equal(v2Norm.presets[1].glue,null);assert.equal(v2Norm.presets[1].putty,'putty-alt');
+ assert.deepEqual(normalizeConfig(v2Norm),v2Norm);
+});
+test('lead-export builds 3-row header with PNG logo, 3 sections, unified subtotals, and auto width',async()=>{
+ const c=seed();
+ const est=calculate(c,{...select(c),glue:'glue',putty:'putty',preset:'standard'});
+ const blob=leadWorkbook({id:'test-2',created:'2026-11-28T10:00:00Z',name:'Иван',phone:'+7 (999) 000-00-00',estimate:est});
+ const buf=Buffer.from(await blob.arrayBuffer());
+ const text=buf.toString('utf8');
+ assert.ok(text.includes('xl/media/image1.png'));
+ assert.ok(text.includes('xl/drawings/drawing1.xml'));
+ assert.ok(text.includes('twoCellAnchor'));
+ assert.ok(buf.includes(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])));
+ for(const marker of ['Площадь: 20 м²','Комплектация: Стандарт','На полу: Ровная стяжка (равнитель)','Основание: Новая фанера 12 мм','Рисунок: Ёлка','Формат: Под ключ']){
+  assert.ok(text.includes(marker),'missing header marker: '+marker);
+ }
+ // 3 sections in order
+ const pIdx=text.indexOf('>Паркет<'),mIdx=text.indexOf('>Материалы<'),wIdx=text.indexOf('>Работы<');
+ assert.ok(pIdx>0&&mIdx>pIdx&&wIdx>mIdx);
+ // Unified subtotal styles (s="4" for A..E, s="5" for F) across all Итого: rows, and s="7"/"8" for ИТОГО
+ const subtotalRows=[...text.matchAll(/<row[^>]*><c r="A\d+" s="(\d+)"[^>]*><is><t[^>]*>Итого: [^<]+<\/t><\/is><\/c>[\s\S]*?<c r="F\d+" s="(\d+)"/g)];
+ assert.equal(subtotalRows.length,3);
+ for(const m of subtotalRows){assert.equal(m[1],'4');assert.equal(m[2],'5')}
+ const grand=text.match(/<row[^>]*><c r="A\d+" s="(\d+)"[^>]*><is><t[^>]*>ИТОГО[^<]*<\/t><\/is><\/c>[\s\S]*?<c r="F\d+" s="(\d+)"/);
+ assert.ok(grand&&grand[1]==='7'&&grand[2]==='8');
+ // Auto width of column B is bounded < 50 (18..46)
+ const colB=text.match(/<col min="2" max="2" width="(\d+)"/);
+ assert.ok(colB&&Number(colB[1])>=18&&Number(colB[1])<=46,'unexpected col B width: '+colB?.[1]);
+ // Legacy snapshot classification without kind and without separate Паркет group
+ const legacyBlob=leadWorkbook({id:'test-1',created:'2026-11-28T10:00:00Z',name:'Иван',phone:'79990000000',estimate:{partial:false,spec:'Дуб; Фанера 12 мм; Лак',groups:[
   {title:'Материалы',rows:[{name:'Расходник А',quantity:20,unit:'м²',cost:[1000,1200]}]},
   {title:'Клей, химия и расходники',rows:[{name:'Расходник Б',quantity:20,unit:'м²',cost:[1000,1200]}]},
   {title:'Работы',rows:[{name:'Этап А',quantity:20,unit:'м²',cost:[2000,2400]}]},
   {title:'Работы по паркету',rows:[{name:'Этап Б',quantity:20,unit:'м²',cost:[2000,2400]}]}
  ]}});
- const text=Buffer.from(await blob.arrayBuffer()).toString('utf8');
- assert.ok(!text.includes('Прочие позиции'));
- const matIdx=text.indexOf('>Материалы<'),workIdx=text.indexOf('>Работы<');
- assert.ok(matIdx>0&&workIdx>matIdx);
- for(const name of ['Паркет · Дуб · натур','Расходник А','Расходник Б']){const i=text.indexOf(name);assert.ok(i>matIdx&&i<workIdx,name);}
- for(const name of ['Этап А','Этап Б']){const i=text.indexOf(name);assert.ok(i>workIdx,name);}
+ const legacyText=Buffer.from(await legacyBlob.arrayBuffer()).toString('utf8');
+ assert.ok(!legacyText.includes('Прочие позиции'));
+ assert.ok(legacyText.includes('Основание: Фанера 12 мм'));
+ const lMat=legacyText.indexOf('>Материалы<'),lWork=legacyText.indexOf('>Работы<');
+ assert.ok(lMat>0&&lWork>lMat);
+ for(const name of ['Расходник А','Расходник Б']){const i=legacyText.indexOf(name);assert.ok(i>lMat&&i<lWork,name);}
+ for(const name of ['Этап А','Этап Б']){const i=legacyText.indexOf(name);assert.ok(i>lWork,name);}
 });

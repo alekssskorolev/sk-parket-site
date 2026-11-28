@@ -56,3 +56,12 @@ test('admin config endpoints normalize legacy draft and published configs withou
  assert.equal(body.draft.defaults.bases,'flat-screed');assert.equal(body.draft.presets.length,3);
  assert.equal(JSON.stringify(legacy),snap);
 });
+test('admin forwards payload data for email add, remove, and flush actions',async()=>{
+ const f=await fixture(),s=await login(f),calls=[];
+ const handler=createAdminHandler({storage:f.storage,env:{ADMIN_ORIGIN:ORIGIN,ADMIN_PASSWORD:PASSWORD},email:{status:async()=>({ready:true,recipients:['a@mail.ru']}),action:async(action,data)=>{calls.push({action,email:data?.email});return {ok:true,action}}},now:()=>2000000000001});
+ const h={cookie:s.cookie,'x-csrf-token':s.csrf};
+ assert.equal((await handler(event('/api/admin/telegram','POST',{provider:'email',action:'add',email:'b@mail.ru'},h))).statusCode,200);
+ assert.equal((await handler(event('/api/admin/telegram','POST',{provider:'email',action:'remove',email:'b@mail.ru'},h))).statusCode,200);
+ assert.equal((await handler(event('/api/admin/telegram','POST',{provider:'email',action:'flush'},h))).statusCode,200);
+ assert.deepEqual(calls,[{action:'add',email:'b@mail.ru'},{action:'remove',email:'b@mail.ru'},{action:'flush',email:undefined}]);
+});

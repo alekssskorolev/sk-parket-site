@@ -95,4 +95,14 @@ header .brand{text-decoration:none}header .brand:focus-visible{outline-offset:5p
 .preset-param-list{display:grid;gap:8px}
 .preset-param-list .check{margin:0;font-size:13px}
 .preset-summary{margin-top:16px;padding:12px 14px;border-radius:8px;background:#edf4fa;font-size:13px;line-height:1.5;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.email-tools{flex-direction:column;align-items:stretch}
+.email-tools>p{flex:none}
+.email-error{padding:10px 12px;border-radius:7px;background:#fff1f0;border:1px solid #edc9c5;color:#8a2c24}
+.email-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.email-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;border:1px solid var(--line);border-radius:7px;background:#f8fafb}
+.email-list li span{overflow-wrap:anywhere;font-weight:500}
+.email-list li button{min-height:36px;padding:6px 12px;font-size:13px}
+.email-add-form{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}
+.email-add-form input{flex:1 1 220px;margin:0;min-height:44px}
+.email-add-form button{flex:0 0 auto}
 @media(max-width:850px){.preset-params{grid-template-columns:1fr}.preset-card{padding:18px}}

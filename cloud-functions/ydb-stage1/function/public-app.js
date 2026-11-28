@@ -57,9 +57,16 @@ function createPublicHandler({storage,telegram,email,gallery,hero,env=process.en
    const current=await storage.current();let estimate=null;
    if(selection){if(b.version!==current.version)fail(409,'Цены обновились. Пересчитайте стоимость перед отправкой.');estimate={...calculate(current.config,selection),priceVersion:current.version}}
    const order={id:makeId(),created:date,name:normalized.name,phone,rawPhone:b.phone,comment:normalized.comment,estimate,consentVersion:env.CONSENT_VERSION};
-   const saved=await storage.insertLeadOnce(order,requestId,fingerprint,+date+7*86400000,telegram?.ready()||false,email?.ready()||false);
-   // Notification failure must never turn a committed application into a failed submission.
-   if(saved.created&&telegram)await telegram.flush(1).catch(()=>{});
+   const emailQueued=email?(typeof email.hasRecipients==='function'?await email.hasRecipients():!!email.ready()):false;
+   const saved=await storage.insertLeadOnce(order,requestId,fingerprint,+date+7*86400000,telegram?.ready()||false,emailQueued);
+   // Notification failure or SMTP latency must never turn a committed application into a failed submission.
+   if(saved.created&&(telegram||emailQueued)){
+    let timer;
+    await Promise.race([
+     Promise.allSettled([telegram?telegram.flush(1):null,emailQueued?email.flush(1):null]),
+     new Promise(r=>{timer=setTimeout(r,6000);timer.unref?.()})
+    ]).finally(()=>clearTimeout(timer));
+   }
    return reply(saved.created?201:200,{ok:true,id:saved.id,duplicate:!saved.created});
   }catch(e){const clientError=Number.isInteger(e.status)&&e.status>=400&&e.status<500;const status=e.publicError||clientError?e.status:503;return reply(status,{ok:false,error:e.publicError||clientError?e.message:'Не удалось подтвердить сохранение. Повторите отправку — повторная заявка не создастся.'})}
  };
