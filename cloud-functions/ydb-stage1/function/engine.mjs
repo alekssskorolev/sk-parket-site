@@ -15,9 +15,54 @@ export function updateMaterialRate(x,key,rate){
 const legacyExclusions='Расчёт предполагает пригодное основание. Доставка, подъём, ремонт основания, демонтаж, плинтусы и вывоз — отдельно.';
 export const defaultExclusions='В расчёт входят выбранные материалы и перечисленные работы. Демонтаж старого покрытия, ремонт и выравнивание основания, доставка, подъём, плинтусы и вывоз мусора рассчитываются отдельно — если они нужны.';
 export function calculationExclusions(c){return c.exclusions===legacyExclusions?defaultExclusions:c.exclusions}
+function defaultPresets(c){
+ const pick=(key,id)=>c[key]?.some(x=>x.id===id&&x.active)?id:(c.defaults?.[key]||c[key]?.find(x=>x.active)?.id||null);
+ return [
+  {id:'econom',name:'Эконом',note:'Базовый комплект для спокойного бюджета',active:true,isDefault:false,wood:pick('woods','rustic'),finish:pick('finishes','eco'),pattern:pick('patterns','straight'),foundation:pick('foundations','plywood')},
+  {id:'standard',name:'Стандарт',note:'Оптимальный баланс цены и износостойкости',active:true,isDefault:true,wood:pick('woods','natur'),finish:pick('finishes','eco'),pattern:pick('patterns','herringbone'),foundation:pick('foundations','plywood')},
+  {id:'premium',name:'Премиум',note:'Отборный паркет и 2-компонентный лак',active:true,isDefault:false,wood:pick('woods','radial'),finish:pick('finishes','premium'),pattern:pick('patterns','herringbone'),foundation:pick('foundations','plywood')}
+ ];
+}
+export function normalizeConfig(raw){
+ if(!raw||typeof raw!=='object')return raw;
+ const c=structuredClone(raw);
+ if(c.calcModelVersion>=2){
+  if(!Array.isArray(c.presets))c.presets=defaultPresets(c);
+  return c;
+ }
+ if(!Array.isArray(c.items))c.items=[];
+ if(!c.items.some(x=>x.id==='screed-level')){
+  c.items.push({id:'screed-level',name:'Выравнивание стяжки',price:0,kind:'work',unit:'m2',consumption:1,group:'work',owner:'none',spec:'Выравнивание равнителем',waste:0,active:true,note:''});
+ }
+ const activeItemIds=new Set(c.items.filter(x=>x.active).map(x=>x.id));
+ const standardBases=[
+  {id:'flat-screed',name:'Ровная стяжка (равнитель)',mode:'choose',active:true,note:'Ровное основание под укладку. Пригодность и влажность проверим при осмотре.',recipe:[]},
+  {id:'screed',name:'Стяжка (от застройщика)',mode:'choose',active:true,note:'Для невыровненной стяжки в расчёт добавляется выравнивание равнителем. Точный объём подготовки определим при осмотре.',recipe:activeItemIds.has('screed-level')?['screed-level']:[]},
+  {id:'ready',name:'Фанера уже уложена',mode:'existing',active:true,note:'Покупку и монтаж новой фанеры не считаем — остаётся только её шлифовка. Состояние и крепление проверим на объекте.',recipe:['ply-sand'].filter(id=>activeItemIds.has(id))},
+  {id:'old',name:'Старое покрытие',mode:'choose',active:true,note:'Условный расчёт нового пола. Демонтаж и ремонт основания не включены.',recipe:[]},
+  {id:'unknown',name:'Не знаю',mode:'choose',active:true,note:'Считаем как по ровной стяжке с укладкой на фанеру — это самый надёжный способ. Точный состав подготовки определим при осмотре.',recipe:[]}
+ ];
+ const standardBaseIds=new Set(standardBases.map(x=>x.id));
+ const customBases=(Array.isArray(c.bases)?c.bases:[]).filter(x=>!standardBaseIds.has(x.id));
+ c.bases=[...standardBases,...customBases];
+ if(c.defaults&&c.defaults.bases==='screed')c.defaults.bases='flat-screed';
+ if(!Array.isArray(c.foundations))c.foundations=[];
+ for(const f of c.foundations){
+  if(!Array.isArray(f.recipe))f.recipe=[];
+  if(f.id==='plywood')f.recipe=f.recipe.filter(id=>id!=='primer'&&id!=='prime-work');
+  if(f.id==='direct'){for(const id of ['prime-work','primer'])if(activeItemIds.has(id)&&!f.recipe.includes(id))f.recipe.push(id);}
+ }
+ if(!c.foundations.some(x=>x.id==='foundation-unknown')){
+  c.foundations.push({id:'foundation-unknown',name:'Не знаю',active:true,note:'Подберём подходящий способ устройства основания после осмотра пола. Стоимость основания рассчитаем отдельно.',individual:true,recipe:[]});
+ }
+ if(!Array.isArray(c.presets))c.presets=defaultPresets(c);
+ c.calcModelVersion=2;
+ return c;
+}
 export function validateConfig(c) {
  const fail=s=>{throw new InputError(s)};
  if(!c||c.schema!==1)fail('Неверная версия данных');
+ if(c.calcModelVersion!==undefined&&(!Number.isInteger(c.calcModelVersion)||c.calcModelVersion<1))fail('Неверная версия модели расчёта');
  const text=(v,n=250)=>typeof v==='string'&&v.length<=n&&!/[\u0000-\u0008\u000b-\u001f]/.test(v);
  const num=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
  if(!text(c.note,2000)||!text(c.exclusions,2000)||typeof c.demo!=='boolean')fail('Проверьте пояснения');
@@ -28,12 +73,16 @@ export function validateConfig(c) {
   for(const x of c[key]){
    if(!text(x.id,50)||!/^[-a-z0-9]+$/.test(x.id)||all.has(x.id))fail('Некорректный или повторный код');all.add(x.id);
    if(!text(x.name,150)||!x.name.trim()||!text(x.note||'',1000)||typeof x.active!=='boolean')fail('Проверьте название и описание');
-   if(['woods','finishes','patterns','items'].includes(key)&&!num(x.price,0.01,10000000))fail('Цена должна быть больше нуля');
+   if(['woods','finishes','patterns','items'].includes(key)){
+    const minPrice=key==='items'&&x.kind==='work'?0:0.01;
+    if(!num(x.price,minPrice,10000000))fail(minPrice===0?'Цена должна быть не меньше нуля':'Цена должна быть больше нуля');
+   }
    if(['woods','finishes'].includes(key)&&!text(x.spec,150))fail('Укажите характеристику материала');
    if(key==='finishes'&&(!num(x.packSize,.01,1000)||!num(x.coverage,.01,100000)))fail('Укажите объём и площадь банки на весь цикл');
    if(isChemical(x,key)){if(x.pricingMode!==undefined&&!['area','pack'].includes(x.pricingMode))fail('Выберите способ расчёта материала');if(x.pricingMode==='area'&&!num(x.areaPrice,.01,10000000))fail('Цена за м² должна быть больше нуля');if(x.packSize!==undefined&&!num(x.packSize,.01,1000))fail('Проверьте объём упаковки');if(x.packUnit!==undefined&&!['л','кг','уп.'].includes(x.packUnit))fail('Проверьте единицу расхода');}
    if(key==='patterns'&&(!num(x.waste,0,100)||!['straight','herringbone','checker','custom','unknown'].includes(x.visual)||typeof x.individual!=='boolean'))fail('Проверьте рисунок и запас');
    if(key==='bases'&&!['choose','existing'].includes(x.mode))fail('Проверьте сценарий основания');
+   if(key==='foundations'&&x.individual!==undefined&&typeof x.individual!=='boolean')fail('Проверьте параметр основания');
    if(key==='items'&&(!['work','material'].includes(x.kind)||!['m2','pack','sheet'].includes(x.unit)||!['none','chem'].includes(x.owner)||!num(x.consumption,.00001,100)||!num(x.waste,0,100)||!text(x.spec,150)||!['base','chem','work'].includes(x.group)))fail('Проверьте единицы, расход и тип позиции');
   }
  }
@@ -44,13 +93,44 @@ export function validateConfig(c) {
   if(x.active&&x.recipe.some(id=>!ids.get(id).active))fail('В активном составе отключена позиция: '+x.name);
  }
  for(const key of ['woods','finishes','patterns','bases','foundations'])if(!c[key].some(x=>x.active&&x.id===c.defaults?.[key]))fail('Выберите активный базовый вариант: '+key);
+ if(c.presets!==undefined){
+  if(!Array.isArray(c.presets)||!c.presets.length||c.presets.length>20)fail('Проверьте раздел presets');
+  const presetIds=new Set();
+  for(const p of c.presets){
+   if(!p||typeof p!=='object')fail('Проверьте пресет');
+   if(!text(p.id,50)||!/^[-a-z0-9]+$/.test(p.id)||presetIds.has(p.id))fail('Некорректный или повторный код пресета');presetIds.add(p.id);
+   if(!text(p.name,150)||!p.name.trim()||!text(p.note||'',1000)||typeof p.active!=='boolean')fail('Проверьте название и описание пресета');
+   if(p.isDefault!==undefined&&typeof p.isDefault!=='boolean')fail('Проверьте настройку пресета по умолчанию');
+   let hasParam=false;
+   for(const [field,sectionKey] of [['wood','woods'],['finish','finishes'],['pattern','patterns'],['foundation','foundations']]){
+    const val=p[field];
+    if(val!==undefined&&val!==null&&val!==''){
+     hasParam=true;
+     const target=c[sectionKey].find(x=>x.id===val);
+     if(!target)fail('Пресет ссылается на неизвестный вариант: '+p.name);
+     if(p.active&&!target.active)fail('В активном пресете выбран отключённый вариант: '+p.name);
+    }
+   }
+   if(p.active&&!hasParam)fail('Выберите хотя бы один параметр для активного пресета: '+p.name);
+  }
+ }
  // Repeated positions across recipes counted once; they cannot be charged twice.
  return c;
 }
-export function calculate(c,s) {
+const PRIMER_IDS=new Set(['primer','prime-work']);
+const EXISTING_EXCLUDED_IDS=new Set(['ply-sheet','ply-mount','ply-glue','primer','prime-work']);
+const FOUNDATION_UNKNOWN_EXCLUDED_IDS=new Set(['ply-sheet','ply-mount','ply-glue','ply-sand','primer','prime-work']);
+const EMPTY_SET=new Set();
+export function calculate(rawConfig,s) {
+ const c=normalizeConfig(rawConfig);
  const find=(key,id)=>{const x=c[key].find(x=>x.id===id&&x.active);if(!x)throw new InputError('Вариант больше недоступен: '+key);return x};
  const area=Number(s.area);if(!Number.isFinite(area)||area<1||area>10000)throw new InputError('Площадь от 1 до 10 000 м²');
  const wood=find('woods',s.wood),finish=find('finishes',s.finish),pattern=find('patterns',s.pattern),base=find('bases',s.base),foundation=find('foundations',s.foundation);
+ const isExisting=base.mode==='existing';
+ const isFoundationIndividual=base.mode==='choose'&&!!foundation.individual;
+ const isPlywood=base.mode==='choose'&&!isFoundationIndividual&&(foundation.id==='plywood'||(foundation.recipe||[]).some(id=>id==='ply-sheet'||id==='ply-mount'));
+ const isDirect=base.mode==='choose'&&!isFoundationIndividual&&foundation.id==='direct';
+ const excludedIds=isExisting?EXISTING_EXCLUDED_IDS:isFoundationIndividual?FOUNDATION_UNKNOWN_EXCLUDED_IDS:isPlywood?PRIMER_IDS:EMPTY_SET;
  const q=n=>Math.round(n*100)/100;
  const rows=[];
  const add=(name,detail,price,quantity,kind,group,excluded=false,pending=false,unit='м²')=>{
@@ -61,15 +141,22 @@ export function calculate(c,s) {
  add(wood.name,wood.spec+' · '+woodArea+' м² · запас '+pattern.waste+'%'+(wood.note?' · '+wood.note:''),wood.price,woodArea,'material','wood',!!s.ownParquet,pattern.individual&&!s.ownParquet);
  const seen=new Set();
  const addItem=id=>{
-  if(seen.has(id))return;seen.add(id);
+  if(seen.has(id)||excludedIds.has(id))return;seen.add(id);
   const x=c.items.find(x=>x.id===id&&x.active);if(!x)throw new InputError('Некорректный состав');
   const group=estimateGroup(x);
   if(isChemical(x,'items')&&x.pricingMode==='area'){const m=materialData(x,'items'),quantity=area*(1+x.waste/100);add(x.name,area+' м² · расход '+q(m.usage)+' '+m.packUnit+'/м²'+(x.waste?' · запас '+x.waste+'%':'')+' · '+x.spec,x.areaPrice,quantity,x.kind,group,!!s.ownSupplies&&x.owner==='chem',false,'м²');return}
   const raw=area*x.consumption*(1+x.waste/100),quantity=x.unit==='m2'?q(raw):Math.ceil(raw-1e-8);
   const unit={m2:'м²',pack:'уп.',sheet:'лист.'}[x.unit];
-  add(x.name,[quantity+' '+unit,x.spec,x.note].filter(Boolean).join(' · '),x.price,quantity,x.kind,group,!!s.ownSupplies&&x.owner==='chem',false,unit);
+  const pending=x.kind==='work'&&x.price===0;
+  add(x.name,[quantity+' '+unit,x.spec,x.note].filter(Boolean).join(' · '),x.price,quantity,x.kind,group,!!s.ownSupplies&&x.owner==='chem',pending,unit);
  };
- for(const id of [...base.recipe,...(base.mode==='choose'?foundation.recipe:[])])addItem(id);
+ for(const id of base.recipe)addItem(id);
+ if(isFoundationIndividual){
+  add('Основание под паркет',foundation.note||'Подберём способ устройства основания после осмотра',0,area,'work','work',false,true);
+ }else if(base.mode==='choose'){
+  for(const id of foundation.recipe)addItem(id);
+  if(isDirect){for(const id of ['prime-work','primer'])if(c.items.some(x=>x.id===id&&x.active))addItem(id);}
+ }
  add('Укладка · '+pattern.name,area+' м² · '+pattern.note,pattern.price,area,'work','work',false,pattern.individual);
  for(const id of c.common)addItem(id);
  const packs=Math.ceil(area/finish.coverage-1e-8);
@@ -78,5 +165,9 @@ export function calculate(c,s) {
  const titles={wood:'Паркет',chem:'Материалы',work:'Работы'};
  const groups=Object.entries(titles).map(([id,title])=>({title,rows:rows.filter(x=>x.group===id)})).filter(g=>g.rows.length);
  const scope=[base.note,base.mode==='choose'?foundation.note:'',calculationExclusions(c)].filter(Boolean).join(' ');
- return {total,groups,scope,partial:pattern.individual,area,pattern:pattern.name,base:base.name,spec:wood.name+' · '+wood.spec+'; '+(base.mode==='existing'?base.name:foundation.name)+'; '+finish.name,selection:{area,wood:wood.id,finish:finish.id,pattern:pattern.id,base:base.id,foundation:foundation.id,ownParquet:!!s.ownParquet,ownSupplies:!!s.ownSupplies}};
+ const patternIndividual=!!pattern.individual;
+ const foundationIndividual=isFoundationIndividual;
+ const partial=patternIndividual||foundationIndividual;
+ const hasPending=rows.some(x=>x.pending);
+ return {total,groups,scope,partial,patternIndividual,foundationIndividual,hasPending,area,pattern:pattern.name,base:base.name,spec:wood.name+' · '+wood.spec+'; '+(base.mode==='existing'?base.name:foundation.name)+'; '+finish.name,selection:{area,wood:wood.id,finish:finish.id,pattern:pattern.id,base:base.id,foundation:foundation.id,ownParquet:!!s.ownParquet,ownSupplies:!!s.ownSupplies}};
 }

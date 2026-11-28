@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {randomBytes,createHash,scrypt,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import {sendTelegram,telegramText} from './lib/telegram.mjs';
-import {validateConfig,calculate} from './public/engine.js';
+import {validateConfig,calculate,normalizeConfig} from './public/engine.js';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const env=process.env,port=Number(env.PORT||3000),host=env.HOST||'127.0.0.1',origin=env.PUBLIC_ORIGIN||`http://localhost:${port}`,production=env.NODE_ENV==='production';
 const secret=env.ADMIN_PASSWORD_HASH||'';
@@ -33,8 +33,8 @@ if(!!env.TELEGRAM_BOT_TOKEN!==!!env.TELEGRAM_CHAT_ID)console.warn('Telegram от
 let telegramBusy=false;
 async function flushTelegram(){if(!telegramConfigured||telegramBusy)return;telegramBusy=true;try{const jobs=db.prepare('SELECT lead_id,attempts FROM telegram_outbox WHERE delivered IS NULL AND attempts<5 AND next_attempt<=? ORDER BY lead_id LIMIT 5').all(Date.now());for(const job of jobs){const lead=db.prepare('SELECT * FROM leads WHERE id=?').get(job.lead_id);if(!lead)continue;try{await sendTelegram({token:env.TELEGRAM_BOT_TOKEN,chatId:env.TELEGRAM_CHAT_ID,text:telegramText(lead,origin)});db.prepare("UPDATE telegram_outbox SET delivered=?,attempts=attempts+1,last_error='' WHERE lead_id=?").run(new Date().toISOString(),job.lead_id)}catch(error){const delay=Math.max(30*2**job.attempts,Number(error.retryAfter)||0)*1000;db.prepare('UPDATE telegram_outbox SET attempts=attempts+1,next_attempt=?,last_error=? WHERE lead_id=?').run(Date.now()+delay,'Ошибка доставки Telegram',job.lead_id);console.warn('Telegram: доставка заявки №'+job.lead_id+' не удалась; попытка '+(job.attempts+1)+' из 5.')}}}catch{console.warn('Telegram: не удалось обработать очередь уведомлений.')}finally{telegramBusy=false}}
 const telegramTimer=setInterval(flushTelegram,15000);telegramTimer.unref();
-function current(){const v=db.prepare('SELECT * FROM versions ORDER BY id DESC LIMIT 1').get();return {version:v.id,updated:v.created,config:JSON.parse(v.config)}}
-function state(){const d=db.prepare('SELECT * FROM draft WHERE id=1').get();return {draft:JSON.parse(d.config),revision:d.revision,published:current(),history:db.prepare('SELECT id,created FROM versions ORDER BY id DESC LIMIT 20').all()}}
+function current(){const v=db.prepare('SELECT * FROM versions ORDER BY id DESC LIMIT 1').get();return {version:v.id,updated:v.created,config:normalizeConfig(JSON.parse(v.config))}}
+function state(){const d=db.prepare('SELECT * FROM draft WHERE id=1').get();return {draft:normalizeConfig(JSON.parse(d.config)),revision:d.revision,published:current(),history:db.prepare('SELECT id,created FROM versions ORDER BY id DESC LIMIT 20').all()}}
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const limits=new Map();
 function limited(req,key,max,ms){const ip=env.TRUST_PROXY==='true'?String(req.headers['x-forwarded-for']||req.socket.remoteAddress).split(',')[0].trim():req.socket.remoteAddress,k=key+':'+ip;let r=limits.get(k);if(!r||r.until<Date.now()){r={count:0,until:Date.now()+ms};limits.set(k,r)}return ++r.count>max}

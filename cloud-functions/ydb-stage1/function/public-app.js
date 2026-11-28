@@ -12,7 +12,7 @@ function readJson(event,headers){
  let b;try{b=JSON.parse(bytes.toString())}catch{fail(400,'Неверный JSON')}
  if(!b||typeof b!=='object'||Array.isArray(b))fail(400,'Нужен JSON-объект');return b;
 }
-function createPublicHandler({storage,telegram,email,gallery,hero,env=process.env,calculate,now=()=>new Date(),makeId=()=>randomUUID()}){
+function createPublicHandler({storage,telegram,email,gallery,hero,env=process.env,calculate,normalizeConfig=x=>x,now=()=>new Date(),makeId=()=>randomUUID()}){
  return async(event={})=>{
   const route=event.queryStringParameters?.route||event.path||event.rawPath||'/health';if(!['/api/config','/api/leads','/api/gallery'].includes(route)&&!route.startsWith('/api/gallery/images/'))return null;
   const method=String(event.httpMethod||'GET').toUpperCase(),headers=Object.fromEntries(Object.entries(event.headers||{}).map(([k,v])=>[k.toLowerCase(),String(v)]));
@@ -31,7 +31,7 @@ function createPublicHandler({storage,telegram,email,gallery,hero,env=process.en
     if(!gallery)fail(404,'Фотография не найдена');const image=await gallery.image(route.slice('/api/gallery/images/'.length));return {statusCode:200,headers:{...out,'Content-Type':'image/webp','Cache-Control':'public, max-age=300'},body:image.data.toString('base64'),isBase64Encoded:true};
    }
    const enabled=intakeEnabled(env);
-   if(route==='/api/config'&&method==='GET')return reply(200,{...await storage.current(),leadsEnabled:enabled,photosEnabled:false,consentVersion:enabled?env.CONSENT_VERSION:null});
+   if(route==='/api/config'&&method==='GET'){const current=await storage.current();return reply(200,{...current,config:normalizeConfig(current.config),leadsEnabled:enabled,photosEnabled:false,consentVersion:enabled?env.CONSENT_VERSION:null});}
    if(route!=='/api/leads'||method!=='POST')fail(405,'Метод не поддерживается');
    if(!allowed)fail(403,'Источник не разрешён');
    if(!enabled)fail(503,'Приём заявок временно выключен. Позвоните: +7 911 798-23-06 или напишите на skparket@bk.ru.');

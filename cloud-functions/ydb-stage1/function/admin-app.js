@@ -10,7 +10,7 @@ const SAFE={
  'Permissions-Policy':'camera=(), microphone=(), geolocation=()',
  'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
 };
-function createAdminHandler({storage,telegram,max,email,gallery,hero,priceSync,env=process.env,validateConfig,now=()=>Date.now()}){
+function createAdminHandler({storage,telegram,max,email,gallery,hero,priceSync,env=process.env,validateConfig,normalizeConfig=x=>x,now=()=>Date.now()}){
  let verifier;
  const cookie=(value,age)=>`${COOKIE}=${value}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${age}`;
  function passwordReady(){return typeof env.ADMIN_PASSWORD==='string'&&env.ADMIN_PASSWORD.length>=14&&env.ADMIN_PASSWORD.length<=256}
@@ -97,16 +97,17 @@ function createAdminHandler({storage,telegram,max,email,gallery,hero,priceSync,e
     if(route==='/api/admin/publish'&&method==='POST'){const b=json(1024);if(b.action!=='check')fail(400,'Неизвестное действие');return reply(200,await priceSync.check())}
     fail(405,'Метод не поддерживается');
    }
-   if(route==='/api/admin/config'&&method==='GET')return reply(200,await storage.state());
+   const stateReply=async()=>{const st=await storage.state();return reply(200,{...st,draft:normalizeConfig(st.draft),published:{...st.published,config:normalizeConfig(st.published.config)}})};
+   if(route==='/api/admin/config'&&method==='GET')return await stateReply();
    if(route==='/api/admin/config'&&method==='PUT'){
     const b=json();try{validateConfig(b.config)}catch{fail(422,'Проверьте настройки цен')}
-    await storage.changeState(b.revision,p=>({...p,draft:b.config}));return reply(200,await storage.state());
+    await storage.changeState(b.revision,p=>({...p,draft:b.config}));return await stateReply();
    }
    if(route==='/api/admin/publish'&&method==='POST'){
-    const b=json();await storage.changeState(b.revision,p=>{validateConfig(p.draft);const version=p.published.version+1,created=new Date(now()).toISOString();return {...p,published:{version,updated:created,config:p.draft},history:[{id:version,created,config:p.draft},...p.history].slice(0,20)}});return reply(200,await storage.state());
+    const b=json();await storage.changeState(b.revision,p=>{validateConfig(p.draft);const version=p.published.version+1,created=new Date(now()).toISOString();return {...p,published:{version,updated:created,config:p.draft},history:[{id:version,created,config:p.draft},...p.history].slice(0,20)}});return await stateReply();
    }
    if(route==='/api/admin/restore'&&method==='POST'){
-    const b=json();await storage.changeState(b.revision,p=>{const v=p.history.find(x=>x.id===b.version);if(!v)fail(404,'Версия не найдена');return {...p,draft:v.config}});return reply(200,await storage.state());
+    const b=json();await storage.changeState(b.revision,p=>{const v=p.history.find(x=>x.id===b.version);if(!v)fail(404,'Версия не найдена');return {...p,draft:v.config}});return await stateReply();
    }
    if(route==='/api/admin/leads'&&method==='GET'){
     const before=event.queryStringParameters?.before;if(before&&(!/^[A-Za-z0-9_-]{1,512}$/.test(before)))fail(400,'Неверная страница');return reply(200,await storage.list(before));

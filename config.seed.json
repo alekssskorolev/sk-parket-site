@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "calcModelVersion": 2,
   "demo": false,
   "note": "Ориентировочный расчёт. Окончательная стоимость согласуется после осмотра объекта. Цены материалов уточняются при составлении сметы.",
   "exclusions": "В расчёт входят выбранные материалы и перечисленные работы. Демонтаж старого покрытия, ремонт и выравнивание основания, доставка, подъём, плинтусы и вывоз мусора рассчитываются отдельно — если они нужны.",
@@ -13,9 +14,44 @@
     "woods": "natur",
     "finishes": "eco",
     "patterns": "herringbone",
-    "bases": "screed",
+    "bases": "flat-screed",
     "foundations": "plywood"
   },
+  "presets": [
+    {
+      "id": "econom",
+      "name": "Эконом",
+      "note": "Базовый комплект для спокойного бюджета",
+      "active": true,
+      "isDefault": false,
+      "wood": "rustic",
+      "finish": "eco",
+      "pattern": "straight",
+      "foundation": "plywood"
+    },
+    {
+      "id": "standard",
+      "name": "Стандарт",
+      "note": "Оптимальный баланс цены и износостойкости",
+      "active": true,
+      "isDefault": true,
+      "wood": "natur",
+      "finish": "eco",
+      "pattern": "herringbone",
+      "foundation": "plywood"
+    },
+    {
+      "id": "premium",
+      "name": "Премиум",
+      "note": "Отборный паркет и 2-компонентный лак",
+      "active": true,
+      "isDefault": false,
+      "wood": "radial",
+      "finish": "premium",
+      "pattern": "herringbone",
+      "foundation": "plywood"
+    }
+  ],
   "woods": [
     {
       "id": "natur",
@@ -118,25 +154,31 @@
   ],
   "bases": [
     {
-      "id": "screed",
-      "name": "Стяжка или бетон",
+      "id": "flat-screed",
+      "name": "Ровная стяжка (равнитель)",
       "active": true,
-      "note": "Пригодность стяжки проверим при осмотре.",
+      "note": "Ровное основание под укладку. Пригодность и влажность проверим при осмотре.",
+      "mode": "choose",
+      "recipe": []
+    },
+    {
+      "id": "screed",
+      "name": "Стяжка (от застройщика)",
+      "active": true,
+      "note": "Для невыровненной стяжки в расчёт добавляется выравнивание равнителем. Точный объём подготовки определим при осмотре.",
       "mode": "choose",
       "recipe": [
-        "prime-work",
-        "primer"
+        "screed-level"
       ]
     },
     {
       "id": "ready",
       "name": "Фанера уже уложена",
       "active": true,
-      "note": "Новую фанеру и монтаж не считаем. Состояние и крепление проверим на объекте.",
+      "note": "Покупку и монтаж новой фанеры не считаем — остаётся только её шлифовка. Состояние и крепление проверим на объекте.",
       "mode": "existing",
       "recipe": [
-        "ply-sand",
-        "hardware"
+        "ply-sand"
       ]
     },
     {
@@ -145,21 +187,15 @@
       "active": true,
       "note": "Условный расчёт нового пола. Демонтаж и ремонт основания не включены.",
       "mode": "choose",
-      "recipe": [
-        "prime-work",
-        "primer"
-      ]
+      "recipe": []
     },
     {
       "id": "unknown",
       "name": "Не знаю",
       "active": true,
-      "note": "Основание неизвестно: показан условный сценарий нового пола.",
+      "note": "Считаем как по ровной стяжке с укладкой на фанеру — это самый надёжный способ. Точный состав подготовки определим при осмотре.",
       "mode": "choose",
-      "recipe": [
-        "prime-work",
-        "primer"
-      ]
+      "recipe": []
     }
   ],
   "foundations": [
@@ -181,6 +217,17 @@
       "name": "На стяжку без фанеры",
       "active": true,
       "note": "Прямая укладка возможна только после проверки стяжки и совместимости системы. Ставка укладки условная.",
+      "recipe": [
+        "prime-work",
+        "primer"
+      ]
+    },
+    {
+      "id": "foundation-unknown",
+      "name": "Не знаю",
+      "active": true,
+      "note": "Подберём подходящий способ устройства основания после осмотра пола. Стоимость основания рассчитаем отдельно.",
+      "individual": true,
       "recipe": []
     }
   ],
@@ -369,6 +416,20 @@
       "group": "work",
       "owner": "none",
       "spec": "",
+      "waste": 0,
+      "active": true,
+      "note": ""
+    },
+    {
+      "id": "screed-level",
+      "name": "Выравнивание стяжки",
+      "price": 0,
+      "kind": "work",
+      "unit": "m2",
+      "consumption": 1,
+      "group": "work",
+      "owner": "none",
+      "spec": "Выравнивание равнителем",
       "waste": 0,
       "active": true,
       "note": ""

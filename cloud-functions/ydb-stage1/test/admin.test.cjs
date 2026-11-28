@@ -3,7 +3,7 @@ const ORIGIN='https://admin.example.test',PASSWORD='local-fixture-only-password-
 function event(route='/api/session',method='GET',body,headers={}){return {path:route,httpMethod:method,headers:{host:'admin.example.test',...(method!=='GET'?{origin:ORIGIN,'content-type':'application/json'}:{}),...headers},body:body===undefined?undefined:JSON.stringify(body),requestContext:{identity:{sourceIp:'192.0.2.5'}}}}
 async function fixture(env={}){const sessions=new Map(),leads=new Map([['test-uuid',{id:'test-uuid',name:'Тестовая заявка',phone:'70000000000',status:'new',note:'',photos:[]}]]);let state={revision:1,draft:structuredClone(seed),published:{version:1,config:seed},history:[{id:1,created:'2026-01-01',config:seed}]},count=0;const writes=[];
  const storage={limit:async()=>++count<=16,getSession:async id=>sessions.get(id),putSession:async(id,s)=>sessions.set(id,s),deleteSession:async id=>sessions.delete(id),state:async()=>structuredClone(state),current:async()=>state.published,changeState:async(rev,fn)=>{if(rev!==state.revision)throw Object.assign(Error('Conflict'),{status:409});state=fn(structuredClone(state));state.revision++},list:async()=>({leads:[...leads.values()],newCount:1,next:null}),getLead:async id=>leads.get(id),updateLead:async(id,status,note)=>{writes.push(id);Object.assign(leads.get(id),{status,note})},deleteLead:async id=>leads.delete(id)};
- const engine=await import('../function/engine.mjs');const handler=createAdminHandler({storage,env:{ADMIN_ORIGIN:ORIGIN,ADMIN_PASSWORD:PASSWORD,...env},validateConfig:engine.validateConfig,now:()=>2000000000000});
+ const engine=await import('../function/engine.mjs');const handler=createAdminHandler({storage,env:{ADMIN_ORIGIN:ORIGIN,ADMIN_PASSWORD:PASSWORD,...env},validateConfig:engine.validateConfig,normalizeConfig:engine.normalizeConfig,now:()=>2000000000000});
  return {handler,sessions,storage,writes,leads};}
 async function login(f){const r=await f.handler(event('/api/login','POST',{password:PASSWORD}));assert.equal(r.statusCode,200);return {cookie:r.headers['Set-Cookie'].split(';')[0],csrf:JSON.parse(r.body).csrf,response:r}}
 for(const route of ['/api/session','/api/admin/config','/api/admin/leads','/api/admin/leads/test-uuid'])test('unauthenticated request blocked '+route,async()=>{const f=await fixture();assert.equal((await f.handler(event(route))).statusCode,401)});
@@ -43,4 +43,16 @@ test('completed API validates integer kopecks, required guards and forwards a di
  assert.equal((await patch({status:'completed',note:'',revenueKopecks:0})).statusCode,422);assert.equal(change,undefined);
  assert.equal((await patch({status:'completed',note:'actual',revenueKopecks:0,expectedRevision:0,expectedUpdated:'2026-01-01T00:00:00.000Z'})).statusCode,200);assert.equal(change.revenueKopecks,0);assert.equal(change.status,'completed');
  f.storage.updateLead=async()=>{throw Object.assign(Error('Заявка изменена'),{status:409})};assert.equal((await patch({status:'completed',note:'',revenueKopecks:100,expectedRevision:0,expectedUpdated:'2026-01-01T00:00:00.000Z'})).statusCode,409);
+});
+test('admin config endpoints normalize legacy draft and published configs without mutating stored state',async()=>{
+ const f=await fixture(),s=await login(f);
+ const legacy=structuredClone(seed);delete legacy.calcModelVersion;delete legacy.presets;legacy.defaults.bases='screed';legacy.items=legacy.items.filter(x=>x.id!=='screed-level');
+ const snap=JSON.stringify(legacy);
+ f.storage.state=async()=>({revision:1,draft:legacy,published:{version:16,config:legacy},history:[]});
+ const r=await f.handler(event('/api/admin/config','GET',undefined,{cookie:s.cookie}));
+ assert.equal(r.statusCode,200);
+ const body=JSON.parse(r.body);
+ assert.equal(body.draft.calcModelVersion,2);assert.equal(body.published.config.calcModelVersion,2);
+ assert.equal(body.draft.defaults.bases,'flat-screed');assert.equal(body.draft.presets.length,3);
+ assert.equal(JSON.stringify(legacy),snap);
 });

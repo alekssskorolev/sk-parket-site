@@ -4,96 +4,210 @@
   "version": 1,
   "updated": "2026-10-25T08:58:47.661Z",
   "config": {
-    "bases": [
+    "schema": 1,
+    "calcModelVersion": 2,
+    "demo": false,
+    "note": "Ориентировочный расчёт. Окончательная стоимость согласуется после осмотра объекта. Цены материалов уточняются при составлении сметы.",
+    "exclusions": "В расчёт входят выбранные материалы и перечисленные работы. Демонтаж старого покрытия, ремонт и выравнивание основания, доставка, подъём, плинтусы и вывоз мусора рассчитываются отдельно — если они нужны.",
+    "margins": {
+      "workLow": 10,
+      "workHigh": 10,
+      "materialLow": 7,
+      "materialHigh": 10
+    },
+    "defaults": {
+      "woods": "natur",
+      "finishes": "eco",
+      "patterns": "herringbone",
+      "bases": "flat-screed",
+      "foundations": "plywood"
+    },
+    "presets": [
       {
+        "id": "econom",
+        "name": "Эконом",
+        "note": "Базовый комплект для спокойного бюджета",
         "active": true,
-        "id": "screed",
-        "mode": "choose",
-        "name": "Стяжка или бетон",
-        "note": "Пригодность стяжки проверим при осмотре.",
-        "recipe": [
-          "prime-work",
-          "primer"
-        ]
+        "isDefault": false,
+        "wood": "rustic",
+        "finish": "eco",
+        "pattern": "straight",
+        "foundation": "plywood"
       },
       {
+        "id": "standard",
+        "name": "Стандарт",
+        "note": "Оптимальный баланс цены и износостойкости",
         "active": true,
-        "id": "ready",
-        "mode": "existing",
-        "name": "Фанера уже уложена",
-        "note": "Новую фанеру и монтаж не считаем. Состояние и крепление проверим на объекте.",
-        "recipe": [
-          "ply-sand",
-          "hardware"
-        ]
+        "isDefault": true,
+        "wood": "natur",
+        "finish": "eco",
+        "pattern": "herringbone",
+        "foundation": "plywood"
       },
       {
+        "id": "premium",
+        "name": "Премиум",
+        "note": "Отборный паркет и 2-компонентный лак",
         "active": true,
-        "id": "old",
-        "mode": "choose",
-        "name": "Старое покрытие",
-        "note": "Условный расчёт нового пола. Демонтаж и ремонт основания не включены.",
-        "recipe": [
-          "prime-work",
-          "primer"
-        ]
-      },
-      {
-        "active": true,
-        "id": "unknown",
-        "mode": "choose",
-        "name": "Не знаю",
-        "note": "Основание неизвестно: показан условный сценарий нового пола.",
-        "recipe": [
-          "prime-work",
-          "primer"
-        ]
+        "isDefault": false,
+        "wood": "radial",
+        "finish": "premium",
+        "pattern": "herringbone",
+        "foundation": "plywood"
       }
     ],
-    "common": [
-      "glue",
-      "putty",
-      "abrasives",
-      "sand-work",
-      "putty-work",
-      "lac-work"
-    ],
-    "defaults": {
-      "bases": "screed",
-      "finishes": "eco",
-      "foundations": "plywood",
-      "patterns": "herringbone",
-      "woods": "natur"
-    },
-    "demo": false,
-    "exclusions": "В расчёт входят выбранные материалы и перечисленные работы. Демонтаж старого покрытия, ремонт и выравнивание основания, доставка, подъём, плинтусы и вывоз мусора рассчитываются отдельно — если они нужны.",
-    "finishes": [
+    "woods": [
       {
+        "id": "natur",
+        "name": "Дуб · натур",
         "active": true,
-        "coverage": 16,
-        "id": "eco",
-        "name": "Berger Eco Gold · 1-компонентный",
         "note": "",
-        "packSize": 5,
-        "price": 21500,
-        "spec": "3 слоя"
+        "spec": "280 × 70 мм",
+        "price": 2750
       },
       {
+        "id": "rustic",
+        "name": "Дуб · рустик",
         "active": true,
-        "coverage": 17.6,
+        "note": "",
+        "spec": "210 × 70 мм",
+        "price": 2300
+      },
+      {
+        "id": "radial",
+        "name": "Дуб · радиальный",
+        "active": true,
+        "note": "",
+        "spec": "420 × 70 мм",
+        "price": 6000
+      }
+    ],
+    "finishes": [
+      {
+        "id": "eco",
+        "name": "Berger Eco Gold · 1-компонентный",
+        "active": true,
+        "note": "",
+        "spec": "3 слоя",
+        "price": 21500,
+        "packSize": 5,
+        "coverage": 16
+      },
+      {
         "id": "premium",
         "name": "Berger · 2-компонентный",
+        "active": true,
         "note": "",
-        "packSize": 5.5,
+        "spec": "3 слоя; модель уточняется",
         "price": 34000,
-        "spec": "3 слоя; модель уточняется"
+        "packSize": 5.5,
+        "coverage": 17.6
+      }
+    ],
+    "patterns": [
+      {
+        "id": "straight",
+        "name": "Разбежка",
+        "active": true,
+        "note": "Прямые ряды со смещением",
+        "price": 1000,
+        "waste": 7,
+        "visual": "straight",
+        "individual": false
+      },
+      {
+        "id": "herringbone",
+        "name": "Ёлка",
+        "active": true,
+        "note": "Плашки соединяются под углом",
+        "price": 1300,
+        "waste": 17,
+        "visual": "herringbone",
+        "individual": false
+      },
+      {
+        "id": "checker",
+        "name": "Шашка",
+        "active": true,
+        "note": "Квадраты из параллельных плашек",
+        "price": 1100,
+        "waste": 10,
+        "visual": "checker",
+        "individual": false
+      },
+      {
+        "id": "custom",
+        "name": "Индивидуальный рисунок",
+        "active": true,
+        "note": "Стоимость паркета и укладки определим отдельно",
+        "price": 1500,
+        "waste": 0,
+        "visual": "custom",
+        "individual": true
+      },
+      {
+        "id": "pattern-undecided",
+        "name": "Пока не определился",
+        "active": true,
+        "note": "Поможем выбрать рисунок. Паркет и укладку оценим после выбора.",
+        "price": 1000,
+        "waste": 7,
+        "visual": "unknown",
+        "individual": true
+      }
+    ],
+    "bases": [
+      {
+        "id": "flat-screed",
+        "name": "Ровная стяжка (равнитель)",
+        "active": true,
+        "note": "Ровное основание под укладку. Пригодность и влажность проверим при осмотре.",
+        "mode": "choose",
+        "recipe": []
+      },
+      {
+        "id": "screed",
+        "name": "Стяжка (от застройщика)",
+        "active": true,
+        "note": "Для невыровненной стяжки в расчёт добавляется выравнивание равнителем. Точный объём подготовки определим при осмотре.",
+        "mode": "choose",
+        "recipe": [
+          "screed-level"
+        ]
+      },
+      {
+        "id": "ready",
+        "name": "Фанера уже уложена",
+        "active": true,
+        "note": "Покупку и монтаж новой фанеры не считаем — остаётся только её шлифовка. Состояние и крепление проверим на объекте.",
+        "mode": "existing",
+        "recipe": [
+          "ply-sand"
+        ]
+      },
+      {
+        "id": "old",
+        "name": "Старое покрытие",
+        "active": true,
+        "note": "Условный расчёт нового пола. Демонтаж и ремонт основания не включены.",
+        "mode": "choose",
+        "recipe": []
+      },
+      {
+        "id": "unknown",
+        "name": "Не знаю",
+        "active": true,
+        "note": "Считаем как по ровной стяжке с укладкой на фанеру — это самый надёжный способ. Точный состав подготовки определим при осмотре.",
+        "mode": "choose",
+        "recipe": []
       }
     ],
     "foundations": [
       {
-        "active": true,
         "id": "plywood",
         "name": "Новая фанера 12 мм",
+        "active": true,
         "note": "Способ крепления и пригодность основания проверим на объекте.",
         "recipe": [
           "ply-sheet",
@@ -104,288 +218,235 @@
         ]
       },
       {
-        "active": true,
         "id": "direct",
         "name": "На стяжку без фанеры",
+        "active": true,
         "note": "Прямая укладка возможна только после проверки стяжки и совместимости системы. Ставка укладки условная.",
+        "recipe": [
+          "prime-work",
+          "primer"
+        ]
+      },
+      {
+        "id": "foundation-unknown",
+        "name": "Не знаю",
+        "active": true,
+        "note": "Подберём подходящий способ устройства основания после осмотра пола. Стоимость основания рассчитаем отдельно.",
+        "individual": true,
         "recipe": []
       }
     ],
     "items": [
       {
-        "active": true,
+        "id": "prime-work",
+        "name": "Грунтование стяжки",
+        "price": 125,
+        "kind": "work",
+        "unit": "m2",
         "consumption": 1,
         "group": "work",
-        "id": "prime-work",
-        "kind": "work",
-        "name": "Грунтование стяжки",
-        "note": "",
         "owner": "none",
-        "price": 125,
         "spec": "",
-        "unit": "m2",
-        "waste": 0
+        "waste": 0,
+        "active": true,
+        "note": ""
       },
       {
-        "active": true,
+        "id": "primer",
+        "name": "Грунт основания · расчётный резерв",
+        "price": 270,
+        "kind": "material",
+        "unit": "m2",
         "consumption": 1,
         "group": "chem",
-        "id": "primer",
-        "kind": "material",
-        "name": "Грунт основания · расчётный резерв",
-        "note": "",
         "owner": "chem",
-        "price": 270,
         "spec": "Марку и расход уточним",
-        "unit": "m2",
-        "waste": 0
+        "waste": 0,
+        "active": true,
+        "note": ""
       },
       {
-        "active": true,
+        "id": "ply-sheet",
+        "name": "Фанера ФК · 12 мм",
+        "price": 2173,
+        "kind": "material",
+        "unit": "sheet",
         "consumption": 0.4299919376511691,
         "group": "chem",
-        "id": "ply-sheet",
-        "kind": "material",
-        "name": "Фанера ФК · 12 мм",
-        "note": "",
         "owner": "none",
-        "price": 2173,
         "spec": "1 525 × 1 525 мм",
-        "unit": "sheet",
-        "waste": 10
+        "waste": 10,
+        "active": true,
+        "note": ""
       },
       {
-        "active": true,
-        "consumption": 1,
-        "group": "work",
         "id": "ply-mount",
-        "kind": "work",
         "name": "Монтаж фанеры",
-        "note": "",
-        "owner": "none",
         "price": 425,
-        "spec": "",
+        "kind": "work",
         "unit": "m2",
-        "waste": 0
-      },
-      {
-        "active": true,
         "consumption": 1,
         "group": "work",
-        "id": "ply-sand",
-        "kind": "work",
-        "name": "Шлифовка фанеры",
-        "note": "",
         "owner": "none",
-        "price": 100,
         "spec": "",
-        "unit": "m2",
-        "waste": 0
+        "waste": 0,
+        "active": true,
+        "note": ""
       },
       {
+        "id": "ply-sand",
+        "name": "Шлифовка фанеры",
+        "price": 100,
+        "kind": "work",
+        "unit": "m2",
+        "consumption": 1,
+        "group": "work",
+        "owner": "none",
+        "spec": "",
+        "waste": 0,
         "active": true,
+        "note": ""
+      },
+      {
+        "id": "ply-glue",
+        "name": "Клей под фанеру · Kesta",
+        "price": 6500,
+        "kind": "material",
+        "unit": "pack",
         "consumption": 0.04,
         "group": "chem",
-        "id": "ply-glue",
-        "kind": "material",
-        "name": "Клей под фанеру · Kesta",
-        "note": "",
         "owner": "chem",
-        "packSize": 18,
-        "packUnit": "кг",
-        "price": 6500,
         "spec": "18 кг · на 25 м²",
-        "unit": "pack",
-        "waste": 0
+        "waste": 0,
+        "active": true,
+        "note": "",
+        "packSize": 18,
+        "packUnit": "кг"
       },
       {
-        "active": true,
+        "id": "hardware",
+        "name": "Крепёж",
+        "price": 85,
+        "kind": "material",
+        "unit": "m2",
         "consumption": 1,
         "group": "chem",
-        "id": "hardware",
-        "kind": "material",
-        "name": "Крепёж",
-        "note": "",
         "owner": "chem",
-        "price": 85,
         "spec": "Саморезы, дюбели, финишные гвозди",
-        "unit": "m2",
-        "waste": 0
+        "waste": 0,
+        "active": true,
+        "note": ""
       },
       {
-        "active": true,
-        "consumption": 0.1714285714285714,
-        "group": "chem",
         "id": "glue",
-        "kind": "material",
         "name": "Клей для паркета · Berger M1X",
-        "note": "",
-        "owner": "chem",
-        "packSize": 7,
-        "packUnit": "кг",
         "price": 10000,
-        "spec": "7 кг · расход 1,2 кг/м²",
+        "kind": "material",
         "unit": "pack",
-        "waste": 0
+        "consumption": 0.17142857142857143,
+        "group": "chem",
+        "owner": "chem",
+        "spec": "7 кг · расход 1,2 кг/м²",
+        "waste": 0,
+        "active": true,
+        "note": "",
+        "packSize": 7,
+        "packUnit": "кг"
       },
       {
-        "active": true,
+        "id": "putty",
+        "name": "Шпаклёвочный состав · Berger",
+        "price": 14500,
+        "kind": "material",
+        "unit": "pack",
         "consumption": 0.02,
         "group": "chem",
-        "id": "putty",
-        "kind": "material",
-        "name": "Шпаклёвочный состав · Berger",
-        "note": "",
         "owner": "chem",
-        "packSize": 5,
-        "packUnit": "л",
-        "price": 14500,
         "spec": "5 л · на 50 м²",
-        "unit": "pack",
-        "waste": 0
+        "waste": 0,
+        "active": true,
+        "note": "",
+        "packSize": 5,
+        "packUnit": "л"
       },
       {
-        "active": true,
+        "id": "abrasives",
+        "name": "Шлифматериалы",
+        "price": 150,
+        "kind": "material",
+        "unit": "m2",
         "consumption": 1,
         "group": "chem",
-        "id": "abrasives",
-        "kind": "material",
-        "name": "Шлифматериалы",
-        "note": "",
         "owner": "none",
-        "price": 150,
         "spec": "Шкурка, валики",
-        "unit": "m2",
-        "waste": 0
+        "waste": 0,
+        "active": true,
+        "note": ""
       },
       {
-        "active": true,
-        "consumption": 1,
-        "group": "work",
         "id": "sand-work",
-        "kind": "work",
         "name": "Шлифовка нового паркета",
-        "note": "",
-        "owner": "none",
         "price": 650,
-        "spec": "",
+        "kind": "work",
         "unit": "m2",
-        "waste": 0
-      },
-      {
-        "active": true,
         "consumption": 1,
         "group": "work",
+        "owner": "none",
+        "spec": "",
+        "waste": 0,
+        "active": true,
+        "note": ""
+      },
+      {
         "id": "putty-work",
-        "kind": "work",
         "name": "Шпаклевание паркета",
-        "note": "",
-        "owner": "none",
         "price": 100,
-        "spec": "",
+        "kind": "work",
         "unit": "m2",
-        "waste": 0
-      },
-      {
-        "active": true,
         "consumption": 1,
         "group": "work",
-        "id": "lac-work",
-        "kind": "work",
-        "name": "Покрытие лаком · 3 слоя",
-        "note": "",
         "owner": "none",
-        "price": 300,
         "spec": "",
+        "waste": 0,
+        "active": true,
+        "note": ""
+      },
+      {
+        "id": "lac-work",
+        "name": "Покрытие лаком · 3 слоя",
+        "price": 300,
+        "kind": "work",
         "unit": "m2",
-        "waste": 0
+        "consumption": 1,
+        "group": "work",
+        "owner": "none",
+        "spec": "",
+        "waste": 0,
+        "active": true,
+        "note": ""
+      },
+      {
+        "id": "screed-level",
+        "name": "Выравнивание стяжки",
+        "price": 0,
+        "kind": "work",
+        "unit": "m2",
+        "consumption": 1,
+        "group": "work",
+        "owner": "none",
+        "spec": "Выравнивание равнителем",
+        "waste": 0,
+        "active": true,
+        "note": ""
       }
     ],
-    "margins": {
-      "materialHigh": 10,
-      "materialLow": 7,
-      "workHigh": 10,
-      "workLow": 10
-    },
-    "note": "Ориентировочный расчёт. Окончательная стоимость согласуется после осмотра объекта. Цены материалов уточняются при составлении сметы.",
-    "patterns": [
-      {
-        "active": true,
-        "id": "straight",
-        "individual": false,
-        "name": "Разбежка",
-        "note": "Прямые ряды со смещением",
-        "price": 1000,
-        "visual": "straight",
-        "waste": 7
-      },
-      {
-        "active": true,
-        "id": "herringbone",
-        "individual": false,
-        "name": "Ёлка",
-        "note": "Плашки соединяются под углом",
-        "price": 1300,
-        "visual": "herringbone",
-        "waste": 17
-      },
-      {
-        "active": true,
-        "id": "checker",
-        "individual": false,
-        "name": "Шашка",
-        "note": "Квадраты из параллельных плашек",
-        "price": 1100,
-        "visual": "checker",
-        "waste": 10
-      },
-      {
-        "active": true,
-        "id": "custom",
-        "individual": true,
-        "name": "Индивидуальный рисунок",
-        "note": "Стоимость паркета и укладки определим отдельно",
-        "price": 1500,
-        "visual": "custom",
-        "waste": 0
-      },
-      {
-        "active": true,
-        "id": "pattern-undecided",
-        "individual": true,
-        "name": "Пока не определился",
-        "note": "Поможем выбрать рисунок. Паркет и укладку оценим после выбора.",
-        "price": 1000,
-        "visual": "unknown",
-        "waste": 7
-      }
-    ],
-    "schema": 1,
-    "woods": [
-      {
-        "active": true,
-        "id": "natur",
-        "name": "Дуб · натур",
-        "note": "",
-        "price": 2750,
-        "spec": "280 × 70 мм"
-      },
-      {
-        "active": true,
-        "id": "rustic",
-        "name": "Дуб · рустик",
-        "note": "",
-        "price": 2300,
-        "spec": "210 × 70 мм"
-      },
-      {
-        "active": true,
-        "id": "radial",
-        "name": "Дуб · радиальный",
-        "note": "",
-        "price": 6000,
-        "spec": "420 × 70 мм"
-      }
+    "common": [
+      "glue",
+      "putty",
+      "abrasives",
+      "sand-work",
+      "putty-work",
+      "lac-work"
     ]
   }
 }

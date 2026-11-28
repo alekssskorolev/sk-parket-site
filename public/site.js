@@ -1,4 +1,4 @@
-import {calculate} from '/engine.js';
+import {calculate,normalizeConfig} from '/engine.js';
 
 const $=id=>document.getElementById(id);
 // Logo always goes to the page's actual top, including the prototype notice.
@@ -14,16 +14,23 @@ function setEstimateTop(){document.documentElement.style.setProperty('--estimate
 const money=n=>new Intl.NumberFormat('ru-RU').format(Math.round(n))+' ₽';
 $('menu').addEventListener('click',()=>{const open=$('nav').classList.toggle('open');$('menu').setAttribute('aria-expanded',open)});document.querySelectorAll('.nav a').forEach(a=>a.addEventListener('click',()=>{$('nav').classList.remove('open');$('menu').setAttribute('aria-expanded','false')}));
 let publicState=null;
-function updateBaseHelp(){if(!publicState)return;const b=publicState.config.bases.find(x=>x.id===$('base').value);$('base-help').replaceChildren();const title=document.createElement('strong'),text=document.createElement('span');title.textContent=b.name;text.textContent=b.note;$('base-help').append(title,text)}
-$('base').addEventListener('change',updateBaseHelp);
+function updateBaseHelp(){if(!publicState)return;const b=publicState.config.bases.find(x=>x.id===$('base').value);if(!b)return;$('base-help').replaceChildren();const title=document.createElement('strong'),text=document.createElement('span');title.textContent=b.name;text.textContent=b.note;$('base-help').append(title,text)}
+$('base').addEventListener('change',()=>{if(publicState&&$('base').value==='unknown'&&publicState.config.foundations.some(x=>x.id==='plywood'&&x.active))$('foundation').value='plywood';updateBaseHelp()});
 const patternTemplates=Object.fromEntries([...document.querySelectorAll('.pattern-card')].map(card=>[card.querySelector('input').value,card.cloneNode(true)]));
 function fillOptions(id,items,selected){const select=$(id);select.replaceChildren();for(const x of items.filter(x=>x.active)){const o=document.createElement('option');o.value=x.id;o.textContent=x.name;select.append(o)}select.value=selected;if(!select.value)select.selectedIndex=0;}
-function applyConfig(data){const initial=!publicState,previous=publicState;publicState=data;const c=data.config;
+function activePresets(){return (publicState?.config?.presets||[]).filter(p=>p.active)}
+function presetMatches(p){const fields=[['wood','wood'],['finish','finish'],['pattern','pattern'],['foundation','foundation']].filter(([k])=>p[k]);return !!fields.length&&fields.every(([k,id])=>$(id).value===p[k])}
+function syncPresets(){const field=$('preset-field'),grid=$('preset-grid');if(!field||!grid||!publicState)return;const presets=activePresets();let matched=null;for(const b of grid.querySelectorAll('.preset-btn')){const p=presets.find(x=>x.id===b.dataset.preset),on=!!p&&presetMatches(p);b.setAttribute('aria-pressed',String(on));if(on&&!matched)matched=p}const summary=$('configuration')?.querySelector('summary small');if(summary)summary.textContent=matched?'Выбрана комплектация: '+matched.name:'Выбраны свои параметры';}
+function applyPreset(p,silent=false){const setSelect=(id,val)=>{if(!val)return;const s=$(id);if([...s.options].some(o=>o.value===val))s.value=val};setSelect('wood',p.wood);setSelect('finish',p.finish);setSelect('pattern',p.pattern);setSelect('foundation',p.foundation);document.querySelectorAll('.pattern-card input[name="pattern-choice"]').forEach(r=>{r.checked=r.value===$('pattern').value});syncFoundation();updateChoiceHelp();syncPresets();if(!silent)update();}
+function renderPresets(){const field=$('preset-field'),grid=$('preset-grid');if(!field||!grid||!publicState)return;const presets=activePresets();field.hidden=!presets.length;grid.replaceChildren();for(const p of presets){const b=document.createElement('button');b.type='button';b.className='preset-btn';b.dataset.preset=p.id;b.setAttribute('aria-pressed','false');const strong=document.createElement('strong');strong.textContent=p.name;b.append(strong);if(p.note){const span=document.createElement('span');span.textContent=p.note;b.append(span)}b.addEventListener('click',()=>applyPreset(p));grid.append(b)}}
+function applyConfig(rawData){const initial=!publicState,previous=publicState,c=normalizeConfig(rawData.config),data={...rawData,config:c};publicState=data;
  for(const [key,id] of [['woods','wood'],['finishes','finish'],['bases','base'],['foundations','foundation']])fillOptions(id,c[key],initial?c.defaults[key]:$(id).value);
  const selected=initial?c.defaults.patterns:$('pattern').value;fillOptions('pattern',c.patterns,selected);
  const grid=document.querySelector('.pattern-card').parentElement;grid.replaceChildren();
  for(const x of c.patterns.filter(x=>x.active)){const undecided=x.visual==='unknown'||/не (?:выбр|определ)|пока не/i.test(x.name);const card=(patternTemplates[undecided?'unknown':x.visual]||patternTemplates.unknown).cloneNode(true),radio=card.querySelector('input');card.classList.toggle('pattern-undecided',undecided);radio.value=x.id;radio.checked=x.id===$('pattern').value;const strong=card.querySelector('strong');if(strong)strong.textContent=x.name;const detail=card.querySelector('.pattern-caption > span');if(detail)detail.textContent=x.note;card.querySelectorAll('img').forEach(img=>img.alt='Иллюстрация рисунка: '+x.name);radio.addEventListener('change',()=>{$('pattern').value=x.id;update()});grid.append(card)}
- updateBaseHelp();syncFoundation();updateChoiceHelp();
+ renderPresets();
+ if(initial){const def=activePresets().find(p=>p.isDefault);if(def)applyPreset(def,true);}
+ updateBaseHelp();syncFoundation();updateChoiceHelp();syncPresets();
  $('contact-form').querySelector('button[type=submit]').disabled=!data.leadsEnabled;$('launch-notice').hidden=true;
  $('lead-readiness').hidden=data.leadsEnabled;$('lead-readiness').textContent=data.leadsEnabled?'Нажимая кнопку, вы отправляете заявку мастеру. Итоговую стоимость согласуем после осмотра.':'Приём заявок пока выключен. Перед запуском будут оформлены документы по персональным данным. Не вводите реальные контакты.';
  update();
@@ -59,7 +66,10 @@ function update(){
  let r;try{r=calculate(publicState.config,selection())}catch{$('price').textContent='Нужна консультация';$('discuss').disabled=true;estimate=null;return;}
  const groups=r.groups,total=r.total;
  $('estimate-title').textContent=r.partial?'Известная часть сметы':'Стоимость выбранного комплекта';$('price').textContent=rangeText(total);fitPrice();
- $('price-sub').textContent=r.area+' м² · '+r.pattern+' · '+r.base+(r.partial?' · паркет и укладка не включены':'');
+ const baseLabel=r.base?r.base[0].toLowerCase()+r.base.slice(1):'';
+ const notes=[r.patternIndividual?'паркет и укладка не включены':'',r.foundationIndividual?'основание отдельно':''].filter(Boolean);
+ $('price-sub').textContent=r.area+' м² · '+r.pattern+' · На полу: '+baseLabel+(notes.length?' · '+notes.join(' · '):'');
+ syncPresets();
  $('breakdown').replaceChildren();
  groups.forEach(g=>{
   const section=document.createElement('section');section.className='estimate-group';
@@ -85,10 +95,10 @@ let selectedEstimate=null;
 function setSummary(summary=''){if(!summary)selectedEstimate=null;$('selected-summary').textContent=summary;$('summary-box').hidden=!summary;}
 $('remove-summary').addEventListener('click',()=>setSummary());
 function resetSubmission(){$('contact-form').classList.remove('submitted');$('callback-dialog').classList.remove('callback-success');$('form-status').textContent=''}
-function openCallback(summary=''){resetSubmission();setSummary(summary);$('callback-form-slot').append($('contact-form'));$('callback-dialog').showModal();document.body.classList.add('modal-open');}
-$('callback-dialog').addEventListener('close',()=>{resetSubmission();setSummary();$('form-home').append($('contact-form'));document.body.classList.remove('modal-open')});
+function openCallback(summary='',source='callback'){resetSubmission();const btn=$('contact-form').querySelector('button[type=submit]');if(btn)btn.textContent=source==='calculator'?'Отправить заявку':'Заказать звонок';setSummary(summary);$('callback-form-slot').append($('contact-form'));$('callback-dialog').showModal();document.body.classList.add('modal-open');}
+$('callback-dialog').addEventListener('close',()=>{resetSubmission();const btn=$('contact-form').querySelector('button[type=submit]');if(btn)btn.textContent='Заказать звонок';setSummary();$('form-home').append($('contact-form'));document.body.classList.remove('modal-open')});
 document.querySelectorAll('.request-call').forEach(b=>b.addEventListener('click',()=>openCallback()));
-$('discuss').addEventListener('click',()=>{if(!estimate)return;selectedEstimate={version:publicState.version,selection:structuredClone(estimate.selection)};openCallback('Ориентировочная смета: '+estimate.area+' м²; '+estimate.pattern+'; '+estimate.base+'. '+estimate.range+'. '+estimate.spec+'. '+estimate.scope+(estimate.own?' Материалы заказчика: '+estimate.own+'.':'')+(floorPhotos.length?' Добавлено фотографий пола: '+floorPhotos.length+'.':''))});
+$('discuss').addEventListener('click',()=>{if(!estimate)return;selectedEstimate={version:publicState.version,selection:structuredClone(estimate.selection)};openCallback('Ориентировочная смета: '+estimate.area+' м²; '+estimate.pattern+'; '+estimate.base+'. '+estimate.range+'. '+estimate.spec+'. '+estimate.scope+(estimate.own?' Материалы заказчика: '+estimate.own+'.':'')+(floorPhotos.length?' Добавлено фотографий пола: '+floorPhotos.length+'.':''),'calculator')});
 function info(title,text){$('info-title').textContent=title;$('info-text').textContent=text;$('info-dialog').showModal()}document.querySelectorAll('.call-demo').forEach(b=>b.addEventListener('click',()=>info('Телефон пока не подключён','Номер исполнителя пока не указан. Для обращения используйте форму обратной связи.')));$('info-contact').addEventListener('click',e=>{if($('callback-dialog').open)e.preventDefault();$('info-dialog').close()});const worksTrack=$('works-track');let worksCards=[...worksTrack.querySelectorAll('.gallery-card')],workIndex=0;
 const galleryNode=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 function syncWorks(){if(!worksCards.length)return;const width=worksCards[0].getBoundingClientRect().width;workIndex=Math.max(0,Math.min(worksCards.length-1,Math.round(worksTrack.scrollLeft/(width+24))));const pair=worksCards[workIndex]?.querySelector('.pair');if(pair)worksTrack.parentElement.style.setProperty('--gallery-photo-height',pair.getBoundingClientRect().height+'px');$('works-prev').disabled=workIndex===0;$('works-next').disabled=workIndex===worksCards.length-1;const controls=$('works-prev').parentElement;controls.hidden=worksCards.length<2;}

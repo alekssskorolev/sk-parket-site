@@ -3,9 +3,9 @@ import {createPriceSyncAdmin} from '/gallery-admin.js?module=price-sync';
 import {createHeroAdmin} from '/gallery-admin.js?module=hero';
 import {createGalleryAdmin} from '/gallery-admin.js';
 import {exportLead,exportLeadCsv} from '/lead-export.js';
-import {validateConfig,calculate,isChemical,materialData,updateMaterialRate,calculationExclusions,estimateGroup} from '/engine.js';
+import {validateConfig,calculate,normalizeConfig,isChemical,materialData,updateMaterialRate,calculationExclusions,estimateGroup} from '/engine.js';
 const $=id=>document.getElementById(id), clone=x=>structuredClone(x),fmt=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽',range=r=>r.map(fmt).join(' — ');
-const labels={leads:'Заявки',woods:'Паркет',finishes:'Лак',bases:'Что сейчас на полу',foundations:'Основание под паркет',patterns:'Рисунок укладки',glues:'Клей',putties:'Шпаклёвка',primers:'Грунтовка',work:'Работы',items:'Расходники',rules:'Правила расчёта',history:'История цен',gallery:'Примеры работ',settings:'Настройки'};
+const labels={leads:'Заявки',woods:'Паркет',finishes:'Лак',bases:'Что сейчас на полу',foundations:'Основание под паркет',patterns:'Рисунок укладки',glues:'Клей',putties:'Шпаклёвка',primers:'Грунтовка',work:'Работы',items:'Фанера и расходники',presets:'Пресеты',rules:'Правила расчёта',history:'История цен',gallery:'Примеры работ',settings:'Настройки'};
 let csrf='',state=null,c=null,dirty=false,section='leads',editing=null,leadPage=null;
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 let toastTimer;function toast(message,error=false){$('toast').textContent=message;$('toast').className=error?'error':'';$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,7000)}
@@ -14,14 +14,14 @@ const galleryAdmin=createGalleryAdmin({api,toast}),heroAdmin=createHeroAdmin({ap
 const priceSyncAdmin=createPriceSyncAdmin({api,toast,canChange:()=>!dirty,onChanged:async()=>{if(!dirty)await load()},onManual:async()=>{await load();section='glues';render();const glue=c.items.find(x=>x.id==='glue');if(glue)edit('items',glue)}});
 function guarded(fn){return async(...args)=>{try{await fn(...args)}catch(e){toast(e.message,true)}}}
 function mark(){dirty=true;$('dirty').textContent='Есть изменения';$('dirty').classList.add('changed');$('save-status').textContent='Изменения ещё не сохранены. Сайт пока не меняется.'}
-function accept(s){state=s;c=clone(s.draft);dirty=false;$('dirty').textContent='Черновик сохранён';$('dirty').classList.remove('changed');$('save-status').textContent='Сохранено в черновике. Для сайта нажмите «Опубликовать изменения».';render()}
+function accept(s){state=s;c=clone(normalizeConfig(s.draft));dirty=false;$('dirty').textContent='Черновик сохранён';$('dirty').classList.remove('changed');$('save-status').textContent='Сохранено в черновике. Для сайта нажмите «Опубликовать изменения».';render()}
 async function load(){accept(await api('/api/admin/config'))}
 async function save(){validateConfig(c);const s=await api('/api/admin/config','PUT',{config:c,revision:state.revision});accept(s);return s}
 async function start(){await load();$('login').hidden=true;$('app').hidden=false;await refreshCount()}
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{const s=await api('/api/login','POST',{password:$('password').value});$('password').value='';csrf=s.csrf;$('login-error').textContent='';await start()}catch(e){$('login-error').textContent=e.message}finally{b.disabled=false}});
 $('admin-brand').onclick=e=>{e.preventDefault();location.reload()};
 $('logout').onclick=guarded(async()=>{if((dirty||galleryAdmin.hasChanges()||heroAdmin.hasChanges())&&!confirm('Несохранённые изменения будут потеряны. Выйти?'))return;await api('/api/logout','POST',{});location.reload()});
-for(const [heading,ids] of [['Заявки',['leads']],['Цены и материалы',['woods','finishes','glues','putties','primers','work','items']],['Параметры пола',['bases','foundations','patterns']],['Сайт',['gallery']],['Настройки расчёта',['rules','history']],['Управление',['settings']]]){const group=el('div',undefined,'nav-group');group.append(el('h2',heading,'nav-group-title'));for(const id of ids){const b=el('button',labels[id]);b.dataset.section=id;b.title=labels[id];b.onclick=()=>{if(galleryAdmin.isBusy()||heroAdmin.isBusy()||priceSyncAdmin.isBusy()){toast('Дождитесь завершения загрузки',true);return}if(heroAdmin.hasChanges()&&id!=='settings'&&!confirm('В фоне есть несохранённые изменения. Перейти в другой раздел?'))return;section=id;if(id==='leads'){leadFilter='active';leadSearch=''}render()};group.append(b)}$('navigation').append(group)}
+for(const [heading,ids] of [['Заявки',['leads']],['Паркет',['woods']],['Материалы',['items','glues','primers','putties','finishes']],['Работы',['work','patterns']],['Комплектация и пол',['presets','bases','foundations']],['Настройки расчёта',['rules','history']],['Сайт и управление',['gallery','settings']]]){const group=el('div',undefined,'nav-group');group.append(el('h2',heading,'nav-group-title'));for(const id of ids){const b=el('button',labels[id]);b.dataset.section=id;b.title=labels[id];b.onclick=()=>{if(galleryAdmin.isBusy()||heroAdmin.isBusy()||priceSyncAdmin.isBusy()){toast('Дождитесь завершения загрузки',true);return}if(heroAdmin.hasChanges()&&id!=='settings'&&!confirm('В фоне есть несохранённые изменения. Перейти в другой раздел?'))return;section=id;if(id==='leads'){leadFilter='active';leadSearch=''}render()};group.append(b)}$('navigation').append(group)}
 window.addEventListener('beforeunload',e=>{if(dirty||galleryAdmin.hasChanges()||heroAdmin.hasChanges()){e.preventDefault();e.returnValue=''}});
 function field(parent,label,value,type='text',hint=''){const l=el('label',label),i=el(type==='textarea'?'textarea':'input');if(type!=='textarea')i.type=type;i.value=value??'';if(type==='number'){i.min='0';i.step='any'}l.append(i);if(hint)l.append(el('small',hint));parent.append(l);return i}
 function select(parent,label,value,options){const l=el('label',label),s=el('select');for(const [v,n] of options){const o=el('option',n);o.value=v;s.append(o)}s.value=value;l.append(s);parent.append(l);return s}
@@ -33,29 +33,100 @@ function render(){if(!c)return;document.querySelectorAll('nav button').forEach(b
  if(section==='leads'){$('intro').textContent='';showLeads();return}
  if(section==='history'){$('intro').textContent='Предыдущую версию можно вернуть в черновик, проверить и снова опубликовать.';history();return}
  if(section==='rules'){$('intro').textContent='Задайте отклонения от основной цены и обязательный состав сметы. Изменения действуют после публикации.';rules();return}
+ if(section==='presets'){$('intro').textContent='Быстрые кнопки комплектации в калькуляторе. Измените нужные параметры и нажмите «Опубликовать изменения».';renderPresets();return}
  const key=itemSections.includes(section)?'items':section;
  $('intro').textContent='Слева — цена на сайте, справа — цена черновика. Измените нужные значения и нажмите «Опубликовать изменения».';
  const toolbar=el('div',undefined,'toolbar');
  if(c.defaults[key]){const s=select(toolbar,'Базовый вариант',c.defaults[key],c[key].filter(x=>x.active).map(x=>[x.id,x.name]));s.onchange=()=>{c.defaults[key]=s.value;mark()}}
  const add=el('button',key==='items'?(section==='work'?'+ Добавить работу':'+ Добавить материал'):'+ Добавить вариант','quiet');add.onclick=()=>{const x=key==='items'?newItem(section,c.items):clone(c[key][0]);x.id=key+'-'+crypto.randomUUID().slice(0,8);if(key!=='items')x.name='Новый вариант';x.active=true;c[key].push(x);mark();render();edit(key,x)};if(section!=='work')toolbar.append(add);$('content').append(toolbar);
  const simple=['bases','foundations'].includes(key);if(simple)$('intro').textContent='Настройте варианты выбора, их названия и состав. Цены работ и материалов меняются в соответствующих разделах.';const wrap=el('div',undefined,'table-wrap'),table=el('table'),thead=el('thead'),tr=el('tr');const headings=simple?['Вариант','Настройки']:['Позиция','Единица','Текущая цена','Новая цена','Настройки'];table.className=simple?'options-table':'prices-table';headings.forEach(t=>tr.append(el('th',t)));thead.append(tr);table.append(thead);const tb=el('tbody');
- for(const x of c[key].filter(x=>key!=='items'||itemSection(x)===section)){const row=el('tr',undefined,x.active?'':'inactive'),name=el('td');name.append(el('strong',x.name,'cell-primary'),el('small',description(x,key)+(x.active?'':' · скрыт на сайте')));if(key==='items'&&x.id==='glue')name.append(el('small',state.priceSync?.enabled?'Синхронизация включена. Ручная правка отключит её.':'Ручная цена · синхронизация выключена'));const old=state.published.config[key].find(o=>o.id===x.id),price=el('td',old&&'price'in old?fmt(displayPrice(old,key)):old?'—':'Новый');const priceText=price.textContent;price.replaceChildren(el('div',priceText,'cell-primary'));const next=el('td');
- if('price'in x){const input=el('input');input.type='number';input.min='.01';input.max='10000000';input.step='.01';input.placeholder=String(Number(displayPrice(x,key).toFixed(2)));input.setAttribute('aria-label','Новая цена: '+x.name);input.value=Number(displayPrice(x,key).toFixed(2));input.onchange=()=>{if(input.value===''){input.value=Number(displayPrice(x,key).toFixed(2));return}if(input.value!==''){const n=Number(input.value);if(!input.checkValidity())return toast('Цена должна быть больше нуля',true);try{if(isChemical(x,key))updateMaterialRate(x,key,n);else x.price=n;mark()}catch(e){input.value=Number(displayPrice(x,key).toFixed(2));toast(e.message,true)}}};next.append(input)}else next.textContent='Состав и название →';
+ for(const x of c[key].filter(x=>key!=='items'||itemSection(x)===section)){const row=el('tr',undefined,x.active?'':'inactive'),name=el('td'),isWork=key==='items'&&x.kind==='work';name.append(el('strong',x.name,'cell-primary'),el('small',description(x,key)+(x.active?'':' · скрыт на сайте')));if(key==='items'&&x.id==='glue')name.append(el('small',state.priceSync?.enabled?'Синхронизация включена. Ручная правка отключит её.':'Ручная цена · синхронизация выключена'));const old=state.published.config[key]?.find(o=>o.id===x.id),oldPrice=old&&'price'in old?displayPrice(old,key):null,price=el('td',oldPrice!==null?(isWork&&oldPrice===0?'Отдельно':fmt(oldPrice)):old?'—':'Новый');const priceText=price.textContent;price.replaceChildren(el('div',priceText,'cell-primary'));const next=el('td');
+ if('price'in x){const input=el('input'),val=Number(displayPrice(x,key).toFixed(2));input.type='number';input.min=isWork?'0':'.01';input.max='10000000';input.step='.01';input.placeholder=isWork&&val===0?'0 — отдельно':String(val);input.setAttribute('aria-label','Новая цена: '+x.name);input.value=val;input.onchange=()=>{if(input.value===''){input.value=Number(displayPrice(x,key).toFixed(2));return}if(input.value!==''){const n=Number(input.value);if(!input.checkValidity()||(isWork?n<0:n<0.01))return toast(isWork?'Цена не может быть меньше нуля':'Цена должна быть больше нуля',true);try{if(isChemical(x,key))updateMaterialRate(x,key,n);else x.price=n;mark()}catch(e){input.value=Number(displayPrice(x,key).toFixed(2));toast(e.message,true)}}};next.append(input)}else next.textContent='Состав и название →';
  const actions=el('td'),buttons=el('div',undefined,'actions');const editButton=el('button','Изменить','quiet');editButton.onclick=()=>edit(key,x);const copy=el('button','Копия','quiet');copy.onclick=()=>{const copy=clone(x);copy.id=key+'-'+crypto.randomUUID().slice(0,8);copy.name+=' · копия';if(key==='items'&&copy.kind==='material')copy.adminCategory=itemSection(x);c[key].push(copy);mark();render();edit(key,copy)};if(key==='items'&&x.kind==='work')copy.disabled=true;
- const del=el('button','Удалить','quiet danger');del.onclick=()=>{const references=key==='items'?[...c.bases,...c.foundations,{name:'Общий состав',recipe:c.common}].filter(r=>r.recipe.includes(x.id)):[];if(c.defaults[key]===x.id)return toast('Сначала выберите другой базовый вариант.',true);if(references.length)return toast('Сначала уберите позицию из составов: '+references.map(r=>r.name).join(', '),true);if(confirm('Удалить «'+x.name+'» из черновика? Старые заявки сохранят прежний расчёт.')){c[key]=c[key].filter(o=>o.id!==x.id);mark();render()}};buttons.append(editButton,copy,del);actions.append(buttons);if(simple)row.append(name,actions);else {const unit=el('td',undefined,'unit-cell');unit.append(el('div',priceUnit(x,key),'cell-primary'));row.append(name,unit,price,next,actions);}[...row.children].forEach((cell,i)=>cell.dataset.label=headings[i]);tb.append(row)}table.append(tb);wrap.append(table);$('content').append(wrap);
+ const del=el('button','Удалить','quiet danger');del.onclick=()=>{const references=key==='items'?[...c.bases,...c.foundations,{name:'Общий состав',recipe:c.common}].filter(r=>r.recipe.includes(x.id)):[];const presetKey={woods:'wood',finishes:'finish',patterns:'pattern',foundations:'foundation'}[key],presetRefs=presetKey?(c.presets||[]).filter(p=>p[presetKey]===x.id):[];if(c.defaults[key]===x.id)return toast('Сначала выберите другой базовый вариант.',true);if(references.length)return toast('Сначала уберите позицию из составов: '+references.map(r=>r.name).join(', '),true);if(presetRefs.length)return toast('Сначала уберите вариант из пресетов: '+presetRefs.map(p=>p.name).join(', '),true);if(confirm('Удалить «'+x.name+'» из черновика? Старые заявки сохранят прежний расчёт.')){c[key]=c[key].filter(o=>o.id!==x.id);mark();render()}};buttons.append(editButton,copy,del);actions.append(buttons);if(simple)row.append(name,actions);else {const unit=el('td',undefined,'unit-cell');unit.append(el('div',priceUnit(x,key),'cell-primary'));row.append(name,unit,price,next,actions);}[...row.children].forEach((cell,i)=>cell.dataset.label=headings[i]);tb.append(row)}table.append(tb);wrap.append(table);$('content').append(wrap);
  if(key==='finishes'||key==='items'&&section!=='work')$('content').append(el('p','Цена за м² меняется без переключения способа расчёта. При закупке упаковками их стоимость пересчитывается по прежнему расходу; округление до целых упаковок сохраняется. Способ расчёта и расход — в «Изменить».','muted table-note'));
  if(key==='items')$('content').append(el('p','Новую позицию нужно включить в состав основания или в «Правила расчёта → Общий состав». Само добавление строки не начисляет её клиенту.','warning table-note'));
 }
+function renderPresets(){
+ c.presets=Array.isArray(c.presets)?c.presets:[];
+ const toolbar=el('div',undefined,'toolbar'),add=el('button','+ Добавить пресет','quiet');
+ add.onclick=()=>{if(c.presets.length>=20)return toast('Можно создать не более 20 пресетов.',true);c.presets.push({id:'preset-'+crypto.randomUUID().slice(0,8),name:'Новый пресет',note:'',active:true,isDefault:!c.presets.some(x=>x.isDefault),wood:c.defaults.woods,finish:c.defaults.finishes,pattern:c.defaults.patterns,foundation:c.defaults.foundations});mark();render()};
+ toolbar.append(add);$('content').append(toolbar);
+ const paramDefs=[['wood','woods','Паркет'],['finish','finishes','Лак'],['pattern','patterns','Рисунок укладки'],['foundation','foundations','Основание под паркет']];
+ for(const p of c.presets){
+  const card=el('section',undefined,'preset-card'+(p.active?'':' inactive'));
+  const head=el('div',undefined,'preset-card-head'),heading=el('h3',p.name||'Без названия');
+  const del=el('button','Удалить','quiet danger');
+  del.disabled=c.presets.length<=1||!!p.isDefault;
+  del.onclick=()=>{if(c.presets.length<=1)return toast('Должен остаться хотя бы один пресет.',true);if(p.isDefault)return toast('Сначала выберите другой пресет по умолчанию.',true);if(confirm('Удалить пресет «'+p.name+'»?')){c.presets=c.presets.filter(x=>x.id!==p.id);mark();render()}};
+  head.append(heading,del);card.append(head);
+  const fields=el('div',undefined,'form-grid');
+  const nameInput=field(fields,'Название',p.name),noteInput=field(fields,'Краткое пояснение',p.note||'');
+  nameInput.oninput=()=>{p.name=nameInput.value.trim();heading.textContent=p.name||'Без названия';mark()};
+  noteInput.oninput=()=>{p.note=noteInput.value;mark()};
+  card.append(fields);
+  const toggles=el('div',undefined,'preset-card-toggles');
+  const activeCheck=check(toggles,'Показывать в калькуляторе',p.active);
+  const defaultCheck=check(toggles,'По умолчанию на сайте',p.isDefault);
+  defaultCheck.disabled=!p.active;
+  activeCheck.onchange=()=>{p.active=activeCheck.checked;if(!p.active&&p.isDefault){p.isDefault=false;const next=c.presets.find(x=>x.active);if(next)next.isDefault=true}mark();render()};
+  defaultCheck.onchange=()=>{if(defaultCheck.checked){for(const other of c.presets)other.isDefault=false;p.isDefault=true;p.active=true}else p.isDefault=false;mark();render()};
+  card.append(toggles);
+  const params=el('div',undefined,'preset-params');
+  const summaryBox=el('div',undefined,'preset-summary');
+  const updateSummary=()=>{
+   const parts=paramDefs.map(([fk,sk,title])=>{const val=p[fk];const item=val?c[sk].find(x=>x.id===val):null;return title+': '+(item?item.name:'не меняется')});
+   let estText='Ориентир для 20 м²: недоступен';
+   try{
+    const r=calculate(c,{area:20,wood:p.wood||c.defaults.woods,finish:p.finish||c.defaults.finishes,pattern:p.pattern||c.defaults.patterns,base:c.defaults.bases,foundation:p.foundation||c.defaults.foundations,ownParquet:false,ownSupplies:false});
+    estText='Ориентир для 20 м²: '+range(r.total)+(r.partial?' (известная часть)':'');
+   }catch{}
+   summaryBox.replaceChildren(el('span',parts.join(' · ')),el('strong',estText));
+  };
+  for(const [fk,sk,title] of paramDefs){
+   const block=el('div',undefined,'preset-param'),bhead=el('div',undefined,'preset-param-head');
+   bhead.append(el('strong',title));
+   const enabled=check(bhead,'Задавать в пресете',!!p[fk]);
+   block.append(bhead);
+   const list=el('div',undefined,'preset-param-list'),inputs=[];
+   const options=c[sk].filter(x=>x.active||x.id===p[fk]);
+   for(const opt of options){
+    const cb=check(list,opt.name+(opt.active?'':' (отключено)'),p[fk]===opt.id);
+    cb.disabled=!opt.active&&p[fk]!==opt.id;
+    cb.onchange=()=>{
+     if(cb.checked){p[fk]=opt.id;inputs.forEach(([id,i])=>{i.checked=id===opt.id});enabled.checked=true}
+     else{p[fk]=null;enabled.checked=false}
+     mark();updateSummary();
+    };
+    inputs.push([opt.id,cb]);
+   }
+   enabled.onchange=()=>{
+    if(enabled.checked){
+     const pick=c.defaults[sk]||c[sk].find(x=>x.active)?.id||null;
+     p[fk]=pick;inputs.forEach(([id,i])=>{i.checked=id===pick});
+    }else{
+     p[fk]=null;inputs.forEach(([,i])=>{i.checked=false});
+    }
+    mark();updateSummary();
+   };
+   block.append(list);params.append(block);
+  }
+  card.append(params,summaryBox);
+  updateSummary();
+  $('content').append(card);
+ }
+}
 function displayPrice(x,k){return isChemical(x,k)?materialData(x,k).rate:x.price}
 function priceUnit(x,k){if(isChemical(x,k))return 'м²';if(k==='woods'||k==='patterns')return 'м²';if(k==='finishes')return 'упаковка';if(k==='items')return {m2:'м²',pack:'упаковка',sheet:'лист'}[x.unit];return 'Состав работ'}
-function description(x,k){if(isChemical(x,k)){const m=materialData(x,k);return x.spec+' · '+Number(m.usage.toFixed(4))+' '+m.packUnit+'/м²'+(k==='finishes'?' на все 3 слоя':'')+' · '+(m.mode==='area'?'расчёт за м²':'расчёт по упаковкам');}if(k==='woods')return x.spec;if(k==='finishes')return x.packSize+' л · '+x.spec;if(k==='patterns')return x.individual?'Индивидуальная оценка':'Запас паркета '+x.waste+'%';if(k==='items')return x.spec;return x.note}
+function description(x,k){if(isChemical(x,k)){const m=materialData(x,k);return x.spec+' · '+Number(m.usage.toFixed(4))+' '+m.packUnit+'/м²'+(k==='finishes'?' на все 3 слоя':'')+' · '+(m.mode==='area'?'расчёт за м²':'расчёт по упаковкам');}if(k==='woods')return x.spec;if(k==='finishes')return x.packSize+' л · '+x.spec;if(k==='patterns')return x.individual?'Индивидуальная оценка':'Запас паркета '+x.waste+'%';if(k==='items')return x.kind==='work'&&x.price===0?[x.spec,'цена не указана (в смете «Отдельно»)'].filter(Boolean).join(' · '):x.spec;if(k==='foundations'&&x.individual)return [x.note,'Отдельно от суммы'].filter(Boolean).join(' · ');return x.note}
 function unit(x,k){if(k==='woods')return '₽ / м² · '+x.spec;if(k==='finishes')return '₽ / упаковка '+x.packSize+' л · '+x.spec;if(k==='patterns')return x.individual?'Индивидуально · не входит в итог':'₽ / м² · запас паркета '+x.waste+'%';if(k==='items')return '₽ / '+{m2:'м²',pack:'упаковка',sheet:'лист'}[x.unit]+' · '+x.spec;return x.note}
 function edit(key,x){editing={key,x};const p=$('editor-fields');p.replaceChildren();const name=field(p,'Название на сайте',x.name),active=check(p,'Показывать / использовать',x.active),note=field(p,'Краткое пояснение',x.note,'textarea');const get={name:()=>name.value.trim(),active:()=>active.checked,note:()=>note.value};
- if(key==='items'&&x.kind==='material'){const category=select(p,'Раздел в админке',itemSection(x),[['glues','Клей'],['putties','Шпаклёвка'],['primers','Грунтовка'],['items','Расходники']]);get.adminCategory=()=>category.value;}
+ if(key==='items'&&x.kind==='material'){const category=select(p,'Раздел в админке',itemSection(x),[['glues','Клей'],['putties','Шпаклёвка'],['primers','Грунтовка'],['items','Фанера и расходники']]);get.adminCategory=()=>category.value;}
  if('spec'in x){const i=field(p,'Характеристика / упаковка',x.spec);get.spec=()=>i.value}
  if(isChemical(x,key))Object.assign(get,chemicalEditor(p,key,x));
  if(key==='patterns'){const a=field(p,'Запас паркета на подрезку, %',x.waste,'number'),b=select(p,'Иллюстрация',x.visual,[['straight','Разбежка'],['herringbone','Ёлка'],['checker','Шашка'],['custom','Индивидуальный рисунок'],['unknown','Знак вопроса — пока не выбрал']]),d=check(p,'Только индивидуальная смета (паркет и укладка не включены)',x.individual);get.waste=()=>Number(a.value);get.visual=()=>b.value;get.individual=()=>d.checked}
  if(key==='bases'){const a=select(p,'Как выбирать основание под паркет',x.mode,[['choose','Клиент выбирает вариант основания'],['existing','Основание уже готово — только состав ниже']]);get.mode=()=>a.value}
+ if(key==='foundations'){const ind=check(p,'Рассчитывать отдельно (не включать основание в итоговую сумму)',!!x.individual);get.individual=()=>ind.checked}
  if(['bases','foundations'].includes(key)){const f=recipes(p,x.recipe);get.recipe=f}
  if(key==='items'&&!isChemical(x,key)){
   p.append(el('p','Цена вводится в таблице. Расход — количество единиц на 1 м² пола. Для банки на 25 м² укажите 0,04 упаковки/м². Для работы обычно 1.','warning'));
