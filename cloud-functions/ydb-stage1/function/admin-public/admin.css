@@ -105,4 +105,24 @@ header .brand{text-decoration:none}header .brand:focus-visible{outline-offset:5p
 .email-add-form{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch}
 .email-add-form input{flex:1 1 220px;margin:0;min-height:44px}
 .email-add-form button{flex:0 0 auto}
-@media(max-width:850px){.preset-params{grid-template-columns:1fr}.preset-card{padding:18px}}
+.price-sync-panel h2{margin-top:0}
+.price-sync-controls{display:flex;align-items:flex-end;justify-content:space-between;gap:16px 24px;flex-wrap:wrap;margin:16px 0 20px;padding:16px;background:#f5f8fa;border:1px solid var(--line);border-radius:8px}
+.price-sync-controls .check{margin:0;align-items:center}
+.price-sync-period{margin:0;min-width:220px;font-size:13px}
+.price-sync-period select{margin-top:6px}
+.price-sync-facts{margin-bottom:14px}
+.price-sync-facts dd{font-size:15px}
+.price-sync-table-wrap{margin-top:18px}
+table.price-sync-table th:nth-child(1){width:26%}
+table.price-sync-table th:nth-child(2){width:18%}
+table.price-sync-table th:nth-child(3){width:18%}
+table.price-sync-table th:nth-child(4){width:19%}
+table.price-sync-table th:nth-child(5){width:19%}
+.price-sync-table a{color:var(--blue)}
+.price-sync-line{font-size:13px;line-height:1.5;white-space:nowrap}
+.price-sync-err{color:#9e3831;font-size:13px;line-height:1.45;display:block}
+.price-sync-warn{color:#8a5a00;font-size:12px;line-height:1.45}
+.price-sync-ok{color:#1f6e3d;font-size:13px;font-weight:600}
+.price-sync-note{margin:14px 0 0}
+@media(max-width:850px){.preset-params{grid-template-columns:1fr}.preset-card{padding:18px}.price-sync-period{flex:1 1 200px;min-width:0}}
+@media(max-width:650px){.price-sync-table td:nth-child(2){grid-column:auto}.price-sync-table td:nth-child(4),.price-sync-table td:nth-child(5){grid-column:1/-1}.price-sync-line{white-space:normal}}

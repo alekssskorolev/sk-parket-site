@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'cloud-functions/ydb-stage1/function/parket-sale.js'
+      - 'cloud-functions/ydb-stage1/function/price-sources.js'
       - 'scripts/check-price-source.cjs'
       - '.github/workflows/price-source-check.yml'
 permissions:

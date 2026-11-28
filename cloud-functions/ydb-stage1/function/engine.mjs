@@ -1,5 +1,22 @@
 class InputError extends Error {constructor(message){super(message);this.status=422;}}
 /* Shared calculation engine: used by site, admin preview and server. No executable formulas in data. */
+export function optimalPacks(needed,bigSize,bigPrice,smallSize,smallPrice){
+ if(needed<=1e-8)return {bigCount:0,smallCount:0,cost:0};
+ const fullBig=Math.floor(needed/bigSize+1e-8);
+ const candidates=new Set([0]);
+ const start=Math.max(0,fullBig-Math.ceil(smallSize/bigSize)-2);
+ for(let b=start;b<=fullBig+1;b++)candidates.add(b);
+ let best=null;
+ for(const bigCount of candidates){
+  const rem=Math.max(0,needed-bigCount*bigSize);
+  const smallCount=rem<=1e-8?0:Math.ceil(rem/smallSize-1e-8);
+  const cost=Math.round((bigCount*bigPrice+smallCount*smallPrice)*100)/100;
+  if(!best||cost<best.cost-1e-8||(Math.abs(cost-best.cost)<=1e-8&&bigCount+smallCount<best.bigCount+best.smallCount)){
+   best={bigCount,smallCount,cost};
+  }
+ }
+ return best;
+}
 export function isChemical(x,key){return key==='finishes'||key==='items'&&x.kind==='material'&&x.unit==='pack'}
 export function estimateGroup(x){return x.group==='base'?(x.kind==='work'?'work':'chem'):x.group}
 export function materialData(x,key){const finish=key==='finishes',match=String(x.spec||'').match(/(\d+(?:[.,]\d+)?)\s*(кг|л)(?=\s|[·;,.]|$)/u),size=x.packSize||(match?Number(match[1].replace(',','.')):1),packUnit=finish?'л':x.packUnit||(match?match[2]:'уп.');const usage=finish?size/x.coverage:x.consumption*size;return {size,packUnit,usage,rate:x.pricingMode==='area'?x.areaPrice:finish?x.price/x.coverage:x.price*x.consumption,mode:x.pricingMode||'pack'}}
@@ -37,38 +54,68 @@ function fillPresetMaterials(c){
 export function normalizeConfig(raw){
  if(!raw||typeof raw!=='object')return raw;
  const c=structuredClone(raw);
- if(c.calcModelVersion>=2){
+ if(c.calcModelVersion>=3){
   if(!Array.isArray(c.presets))c.presets=defaultPresets(c);
   else fillPresetMaterials(c);
   return c;
  }
- if(!Array.isArray(c.items))c.items=[];
- if(!c.items.some(x=>x.id==='screed-level')){
-  c.items.push({id:'screed-level',name:'Выравнивание стяжки',price:0,kind:'work',unit:'m2',consumption:1,group:'work',owner:'none',spec:'Выравнивание равнителем',waste:0,active:true,note:''});
+ if(!(c.calcModelVersion>=2)){
+  if(!Array.isArray(c.items))c.items=[];
+  if(!c.items.some(x=>x.id==='screed-level')){
+   c.items.push({id:'screed-level',name:'Выравнивание стяжки',price:0,kind:'work',unit:'m2',consumption:1,group:'work',owner:'none',spec:'Выравнивание равнителем',waste:0,active:true,note:''});
+  }
+  const activeItemIds=new Set(c.items.filter(x=>x.active).map(x=>x.id));
+  const standardBases=[
+   {id:'flat-screed',name:'Ровная стяжка (равнитель)',mode:'choose',active:true,note:'Ровное основание под укладку. Пригодность и влажность проверим при осмотре.',recipe:[]},
+   {id:'screed',name:'Стяжка (от застройщика)',mode:'choose',active:true,note:'Для невыровненной стяжки в расчёт добавляется выравнивание равнителем. Точный объём подготовки определим при осмотре.',recipe:activeItemIds.has('screed-level')?['screed-level']:[]},
+   {id:'ready',name:'Фанера уже уложена',mode:'existing',active:true,note:'Покупку и монтаж новой фанеры не считаем — остаётся только её шлифовка. Состояние и крепление проверим на объекте.',recipe:['ply-sand'].filter(id=>activeItemIds.has(id))},
+   {id:'old',name:'Старое покрытие',mode:'choose',active:true,note:'Условный расчёт нового пола. Демонтаж и ремонт основания не включены.',recipe:[]},
+   {id:'unknown',name:'Не знаю',mode:'choose',active:true,note:'Считаем как по ровной стяжке с укладкой на фанеру — это самый надёжный способ. Точный состав подготовки определим при осмотре.',recipe:[]}
+  ];
+  const standardBaseIds=new Set(standardBases.map(x=>x.id));
+  const customBases=(Array.isArray(c.bases)?c.bases:[]).filter(x=>!standardBaseIds.has(x.id));
+  c.bases=[...standardBases,...customBases];
+  if(c.defaults&&c.defaults.bases==='screed')c.defaults.bases='flat-screed';
+  if(!Array.isArray(c.foundations))c.foundations=[];
+  for(const f of c.foundations){
+   if(!Array.isArray(f.recipe))f.recipe=[];
+   if(f.id==='plywood')f.recipe=f.recipe.filter(id=>id!=='primer'&&id!=='prime-work');
+   if(f.id==='direct'){for(const id of ['prime-work','primer'])if(activeItemIds.has(id)&&!f.recipe.includes(id))f.recipe.push(id);}
+  }
+  if(!c.foundations.some(x=>x.id==='foundation-unknown')){
+   c.foundations.push({id:'foundation-unknown',name:'Не знаю',active:true,note:'Подберём подходящий способ устройства основания после осмотра пола. Стоимость основания рассчитаем отдельно.',individual:true,recipe:[]});
+  }
+  if(!Array.isArray(c.presets))c.presets=defaultPresets(c);
+ }else{
+  if(!Array.isArray(c.presets))c.presets=defaultPresets(c);
+  else fillPresetMaterials(c);
  }
- const activeItemIds=new Set(c.items.filter(x=>x.active).map(x=>x.id));
- const standardBases=[
-  {id:'flat-screed',name:'Ровная стяжка (равнитель)',mode:'choose',active:true,note:'Ровное основание под укладку. Пригодность и влажность проверим при осмотре.',recipe:[]},
-  {id:'screed',name:'Стяжка (от застройщика)',mode:'choose',active:true,note:'Для невыровненной стяжки в расчёт добавляется выравнивание равнителем. Точный объём подготовки определим при осмотре.',recipe:activeItemIds.has('screed-level')?['screed-level']:[]},
-  {id:'ready',name:'Фанера уже уложена',mode:'existing',active:true,note:'Покупку и монтаж новой фанеры не считаем — остаётся только её шлифовка. Состояние и крепление проверим на объекте.',recipe:['ply-sand'].filter(id=>activeItemIds.has(id))},
-  {id:'old',name:'Старое покрытие',mode:'choose',active:true,note:'Условный расчёт нового пола. Демонтаж и ремонт основания не включены.',recipe:[]},
-  {id:'unknown',name:'Не знаю',mode:'choose',active:true,note:'Считаем как по ровной стяжке с укладкой на фанеру — это самый надёжный способ. Точный состав подготовки определим при осмотре.',recipe:[]}
- ];
- const standardBaseIds=new Set(standardBases.map(x=>x.id));
- const customBases=(Array.isArray(c.bases)?c.bases:[]).filter(x=>!standardBaseIds.has(x.id));
- c.bases=[...standardBases,...customBases];
- if(c.defaults&&c.defaults.bases==='screed')c.defaults.bases='flat-screed';
- if(!Array.isArray(c.foundations))c.foundations=[];
- for(const f of c.foundations){
-  if(!Array.isArray(f.recipe))f.recipe=[];
-  if(f.id==='plywood')f.recipe=f.recipe.filter(id=>id!=='primer'&&id!=='prime-work');
-  if(f.id==='direct'){for(const id of ['prime-work','primer'])if(activeItemIds.has(id)&&!f.recipe.includes(id))f.recipe.push(id);}
+ if(Array.isArray(c.woods)){
+  for(const w of c.woods){
+   if(['rustic','natur','radial'].includes(w.id))w.spec='420 × 70 × 15 мм';
+  }
  }
- if(!c.foundations.some(x=>x.id==='foundation-unknown')){
-  c.foundations.push({id:'foundation-unknown',name:'Не знаю',active:true,note:'Подберём подходящий способ устройства основания после осмотра пола. Стоимость основания рассчитаем отдельно.',individual:true,recipe:[]});
+ if(Array.isArray(c.items)){
+  const putty=c.items.find(x=>x.id==='putty');
+  if(putty&&putty.smallPackSize==null&&putty.smallPackPrice==null&&(putty.packSize||5)>1){
+   if(!putty.packSize)putty.packSize=5;
+   if(!putty.packUnit)putty.packUnit='л';
+   putty.smallPackSize=1;
+   putty.smallPackPrice=3250;
+  }
+  const primer=c.items.find(x=>x.id==='primer');
+  if(primer&&!primer.packSize&&primer.consumption===1&&primer.price===270){
+   primer.unit='pack';
+   primer.packSize=5.5;
+   primer.packUnit='кг';
+   primer.consumption=0.02;
+   primer.price=22650;
+   primer.smallPackSize=1.1;
+   primer.smallPackPrice=5250;
+   primer.spec='5,5 кг · расход 0,11 кг/м²';
+  }
  }
- if(!Array.isArray(c.presets))c.presets=defaultPresets(c);
- c.calcModelVersion=2;
+ c.calcModelVersion=3;
  return c;
 }
 export function validateConfig(c) {
@@ -91,7 +138,7 @@ export function validateConfig(c) {
    }
    if(['woods','finishes'].includes(key)&&!text(x.spec,150))fail('Укажите характеристику материала');
    if(key==='finishes'&&(!num(x.packSize,.01,1000)||!num(x.coverage,.01,100000)))fail('Укажите объём и площадь банки на весь цикл');
-   if(isChemical(x,key)){if(x.pricingMode!==undefined&&!['area','pack'].includes(x.pricingMode))fail('Выберите способ расчёта материала');if(x.pricingMode==='area'&&!num(x.areaPrice,.01,10000000))fail('Цена за м² должна быть больше нуля');if(x.packSize!==undefined&&!num(x.packSize,.01,1000))fail('Проверьте объём упаковки');if(x.packUnit!==undefined&&!['л','кг','уп.'].includes(x.packUnit))fail('Проверьте единицу расхода');}
+   if(isChemical(x,key)){if(x.pricingMode!==undefined&&!['area','pack'].includes(x.pricingMode))fail('Выберите способ расчёта материала');if(x.pricingMode==='area'&&!num(x.areaPrice,.01,10000000))fail('Цена за м² должна быть больше нуля');if(x.packSize!==undefined&&!num(x.packSize,.01,1000))fail('Проверьте объём упаковки');if(x.packUnit!==undefined&&!['л','кг','уп.'].includes(x.packUnit))fail('Проверьте единицу расхода');if(key==='items'){const hasSmallSize=x.smallPackSize!==undefined&&x.smallPackSize!==null,hasSmallPrice=x.smallPackPrice!==undefined&&x.smallPackPrice!==null;if(hasSmallSize!==hasSmallPrice)fail('Укажите и объём, и цену малой упаковки');if(hasSmallSize){const m=materialData(x,'items');if(!num(x.smallPackSize,.01,1000)||!(x.smallPackSize<m.size))fail('Объём малой упаковки должен быть меньше основной');if(!num(x.smallPackPrice,.01,10000000))fail('Цена малой упаковки должна быть больше нуля');}}}
    if(key==='patterns'&&(!num(x.waste,0,100)||!['straight','herringbone','checker','custom','unknown'].includes(x.visual)||typeof x.individual!=='boolean'))fail('Проверьте рисунок и запас');
    if(key==='bases'&&!['choose','existing'].includes(x.mode))fail('Проверьте сценарий основания');
    if(key==='foundations'&&x.individual!==undefined&&typeof x.individual!=='boolean')fail('Проверьте параметр основания');
@@ -171,6 +218,22 @@ export function calculate(rawConfig,s) {
   const x=c.items.find(x=>x.id===id&&x.active);if(!x)throw new InputError('Некорректный состав');
   const group=estimateGroup(x);
   if(isChemical(x,'items')&&x.pricingMode==='area'){const m=materialData(x,'items'),quantity=area*(1+x.waste/100);add(x.name,area+' м² · расход '+q(m.usage)+' '+m.packUnit+'/м²'+(x.waste?' · запас '+x.waste+'%':'')+' · '+x.spec,x.areaPrice,quantity,x.kind,group,!!s.ownSupplies&&x.owner==='chem',false,'м²');return}
+  if(isChemical(x,'items')&&x.pricingMode!=='area'&&typeof x.smallPackSize==='number'&&x.smallPackSize>0&&typeof x.smallPackPrice==='number'&&x.smallPackPrice>0){
+   const m=materialData(x,'items');
+   if(x.smallPackSize<m.size){
+    const needed=area*m.usage*(1+(x.waste||0)/100);
+    const opt=optimalPacks(needed,m.size,x.price,x.smallPackSize,x.smallPackPrice);
+    const usageLabel='расход '+q(m.usage)+' '+m.packUnit+'/м²';
+    if(opt.bigCount===0){
+     add(x.name,[opt.smallCount+' уп. × '+x.smallPackSize+' '+m.packUnit,usageLabel,x.note].filter(Boolean).join(' · '),x.smallPackPrice,opt.smallCount,x.kind,group,!!s.ownSupplies&&x.owner==='chem',false,'уп.');
+    }else if(opt.smallCount===0){
+     add(x.name,[opt.bigCount+' уп. × '+m.size+' '+m.packUnit,usageLabel,x.note].filter(Boolean).join(' · '),x.price,opt.bigCount,x.kind,group,!!s.ownSupplies&&x.owner==='chem',false,'уп.');
+    }else{
+     add(x.name,[opt.bigCount+' × '+m.size+' '+m.packUnit+' + '+opt.smallCount+' × '+x.smallPackSize+' '+m.packUnit,usageLabel,x.note].filter(Boolean).join(' · '),opt.cost,1,x.kind,group,!!s.ownSupplies&&x.owner==='chem',false,'компл.');
+    }
+    return;
+   }
+  }
   const raw=area*x.consumption*(1+x.waste/100),quantity=x.unit==='m2'?q(raw):Math.ceil(raw-1e-8);
   const unit={m2:'м²',pack:'уп.',sheet:'лист.'}[x.unit];
   const pending=x.kind==='work'&&x.price===0;

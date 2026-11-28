@@ -16,10 +16,10 @@ const seed=require('./config.seed.json');
 let init;
 module.exports.handler=async function(event={},context){
  init||=import('./engine.mjs').then(engine=>{
-  const raw=createStorage(),adminStorage=createAdminStorage(raw.getDriver,seed);
+  const raw=createStorage(),adminStorage=createAdminStorage(raw.getDriver,seed,engine.normalizeConfig);
   const objects=createObjectStore(),galleryStorage=createGalleryStorage(raw.getDriver);
   const gallery=createGallery({storage:galleryStorage,objects,limits:adminStorage});
-  const priceSync=createPriceSync({storage:adminStorage,validateConfig:engine.validateConfig});
+  const priceSync=createPriceSync({storage:adminStorage,validateConfig:engine.validateConfig,normalizeConfig:engine.normalizeConfig});
   const hero=createHero({storage:galleryStorage,gallery});
   const telegram=createTelegram({storage:adminStorage});
   const max=createMax({storage:adminStorage});

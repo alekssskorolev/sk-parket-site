@@ -4,7 +4,7 @@ const {INSERT_ORDER,insertParams}=require('./ydb-storage');
 const {applyPriceEdit}=require('./price-sync');
 const parse=x=>typeof x==='string'?JSON.parse(x):x;
 const rows=r=>r.resultSets?.[0]?TypedData.createNativeObjects(r.resultSets[0]):[];
-function createAdminStorage(getDriver,seed){
+function createAdminStorage(getDriver,seed,normalizeConfig=x=>x){
  let ready;
  async function ensure(){
   if(!ready)ready=(async()=>{const d=await getDriver();await d.tableClient.withSession(async s=>{
@@ -87,7 +87,7 @@ function createAdminStorage(getDriver,seed){
   async current(){return (await read('sk_admin_state','prices')).published},
   syncRead:()=>read('sk_admin_state','prices'),
   syncMutate:fn=>mutate('sk_admin_state','prices',fn),
-  async changeState(revision,fn){return mutate('sk_admin_state','prices',p=>{if(p.revision!==revision){const e=Error('Данные изменились в другой вкладке. Обновите страницу.');e.status=409;throw e}const v=applyPriceEdit(p,fn);v.revision++;return {value:v,result:true}})},
+  async changeState(revision,fn){return mutate('sk_admin_state','prices',p=>{if(p.revision!==revision){const e=Error('Данные изменились в другой вкладке. Обновите страницу.');e.status=409;throw e}const v=applyPriceEdit(p,fn,normalizeConfig);v.revision++;return {value:v,result:true}})},
   async limit(key,max,ms,now){return mutate('sk_admin_limits',key,p=>{if(!p||p.expires<=now)p={count:0,expires:now+ms};p.count++;return {value:p,result:p.count<=max}})},
   getSession:id=>read('sk_admin_sessions',id),
   async putSession(id,p){return mutate('sk_admin_sessions',id,()=>({value:p,result:true}))},

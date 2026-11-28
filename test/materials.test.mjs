@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {materialData,calculate,validateConfig,normalizeConfig,updateMaterialRate,calculationExclusions,defaultExclusions,estimateGroup} from '../public/engine.js';
+import {materialData,calculate,validateConfig,normalizeConfig,updateMaterialRate,calculationExclusions,defaultExclusions,estimateGroup,optimalPacks} from '../public/engine.js';
 import {leadWorkbook} from '../public/lead-export.js';
 const seed=()=>JSON.parse(fs.readFileSync(new URL('../config.seed.json',import.meta.url)));
 const select=c=>({area:20,...Object.fromEntries(Object.entries(c.defaults).map(([k,v])=>[{woods:'wood',finishes:'finish',patterns:'pattern',bases:'base',foundations:'foundation'}[k],v]))});
@@ -72,11 +72,23 @@ test('normalizeConfig safely upgrades legacy YDB v16 config without losing price
   {id:'plywood',name:'Новая фанера 12 мм',active:true,note:'Фанера',recipe:['prime-work','primer','ply-sheet','ply-mount','ply-sand','ply-glue','hardware']},
   {id:'direct',name:'На стяжку без фанеры',active:true,note:'Прямая',recipe:[]}
  ];
+ raw.woods[0].spec='280 × 70 мм';
+ raw.woods[1].spec='210 × 70 мм';
+ raw.woods[2].spec='420 × 70 мм';
+ const rawPutty=raw.items.find(x=>x.id==='putty');
+ rawPutty.price=15200;delete rawPutty.smallPackSize;delete rawPutty.smallPackPrice;
+ const rawPrimer=raw.items.find(x=>x.id==='primer');
+ rawPrimer.unit='m2';rawPrimer.consumption=1;rawPrimer.price=270;delete rawPrimer.packSize;delete rawPrimer.packUnit;delete rawPrimer.smallPackSize;delete rawPrimer.smallPackPrice;rawPrimer.spec='Марку и расход уточним';
  const snapshot=JSON.stringify(raw);
  const norm=normalizeConfig(raw);
  assert.equal(JSON.stringify(raw),snapshot,'normalizeConfig must not mutate input');
  validateConfig(norm);
- assert.equal(norm.calcModelVersion,2);
+ assert.equal(norm.calcModelVersion,3);
+ for(const id of ['natur','rustic','radial'])assert.equal(norm.woods.find(w=>w.id===id).spec,'420 × 70 × 15 мм');
+ const normPutty=norm.items.find(x=>x.id==='putty');
+ assert.equal(normPutty.price,15200);assert.equal(normPutty.smallPackSize,1);assert.equal(normPutty.smallPackPrice,3250);
+ const normPrimer=norm.items.find(x=>x.id==='primer');
+ assert.equal(normPrimer.unit,'pack');assert.equal(normPrimer.packSize,5.5);assert.equal(normPrimer.packUnit,'кг');assert.equal(normPrimer.consumption,0.02);assert.equal(normPrimer.price,22650);assert.equal(normPrimer.smallPackSize,1.1);assert.equal(normPrimer.smallPackPrice,5250);
  assert.equal(norm.woods[0].price,3150);
  assert.equal(norm.finishes[0].price,22900);
  assert.equal(norm.patterns[0].price,1150);
@@ -261,4 +273,78 @@ test('lead-export builds 3-row header with PNG logo, 3 sections, unified subtota
  assert.ok(lMat>0&&lWork>lMat);
  for(const name of ['Расходник А','Расходник Б']){const i=legacyText.indexOf(name);assert.ok(i>lMat&&i<lWork,name);}
  for(const name of ['Этап А','Этап Б']){const i=legacyText.indexOf(name);assert.ok(i>lWork,name);}
+});
+test('optimalPacks picks cheapest big/small combination for Pafuki edge cases and calculate formats rows',()=>{
+ const cases=[
+  [10,1,{bigCount:0,smallCount:1,cost:3250}],
+  [20,2,{bigCount:0,smallCount:2,cost:6500}],
+  [40,4,{bigCount:0,smallCount:4,cost:13000}],
+  [45,4.5,{bigCount:1,smallCount:0,cost:14400}],
+  [50,5,{bigCount:1,smallCount:0,cost:14400}],
+  [60,6,{bigCount:1,smallCount:1,cost:17650}],
+  [90,9,{bigCount:1,smallCount:4,cost:27400}],
+  [95,9.5,{bigCount:2,smallCount:0,cost:28800}]
+ ];
+ for(const [area,needed,expected] of cases){
+  assert.deepEqual(optimalPacks(needed,5,14400,1,3250),expected,'Pafuki '+area+' m2');
+ }
+ // Tie-breaker prefers big pack (fewer cans)
+ assert.deepEqual(optimalPacks(4,4,10000,1,2500),{bigCount:1,smallCount:0,cost:10000});
+ assert.deepEqual(optimalPacks(3.5,4,10000,1,2500),{bigCount:1,smallCount:0,cost:10000});
+ // Zero/non-positive needed returns clean zeroes without -0
+ const z0=optimalPacks(0,5,14400,1,3250),zNeg=optimalPacks(-2,5,14400,1,3250);
+ assert.deepEqual(z0,{bigCount:0,smallCount:0,cost:0});assert.ok(!Object.is(z0.cost,-0));
+ assert.deepEqual(zNeg,{bigCount:0,smallCount:0,cost:0});
+ // Non-divisible packs and cheaper-per-unit small pack find true global optimum
+ assert.deepEqual(optimalPacks(6,5,10000,3,6500),{bigCount:0,smallCount:2,cost:13000});
+ assert.deepEqual(optimalPacks(11,5,10000,3,6500),{bigCount:1,smallCount:2,cost:23000});
+ assert.deepEqual(optimalPacks(5,5,15000,1,2900),{bigCount:0,smallCount:5,cost:14500});
+ // Calculate with small-only, big-only, and combined pack rows
+ const c=seed();
+ c.margins={workLow:0,workHigh:0,materialLow:0,materialHigh:0};
+ const findPutty=r=>r.groups.flatMap(g=>g.rows).find(x=>x.name.startsWith('Шпаклёвочный состав'));
+ const r20=findPutty(calculate(c,{...select(c),area:20}));
+ assert.equal(r20.unit,'уп.');assert.equal(r20.quantity,2);assert.deepEqual(r20.cost,[6500,6500]);assert.match(r20.detail,/2 уп\. × 1 л/);
+ const r45=findPutty(calculate(c,{...select(c),area:45}));
+ assert.equal(r45.unit,'уп.');assert.equal(r45.quantity,1);assert.deepEqual(r45.cost,[14400,14400]);assert.match(r45.detail,/1 уп\. × 5 л/);
+ const r60=findPutty(calculate(c,{...select(c),area:60}));
+ assert.equal(r60.unit,'компл.');assert.equal(r60.quantity,1);assert.deepEqual(r60.cost,[17650,17650]);assert.match(r60.detail,/1 × 5 л \+ 1 × 1 л/);
+ const rOwn=findPutty(calculate(c,{...select(c),area:60,ownSupplies:true}));
+ assert.equal(rOwn.cost,null);assert.equal(rOwn.excluded,true);
+ // Area pricing mode ignores small pack logic
+ const areaCfg=structuredClone(c);
+ const putty=areaCfg.items.find(x=>x.id==='putty');putty.pricingMode='area';putty.areaPrice=300;
+ const rArea=findPutty(calculate(areaCfg,{...select(areaCfg),area:20}));
+ assert.equal(rArea.unit,'м²');assert.deepEqual(rArea.cost,[6000,6000]);
+});
+test('normalizeConfig v2->v3 preserves custom primer and user prices, and validateConfig enforces small pack rules',()=>{
+ const v2=seed();
+ v2.calcModelVersion=2;
+ v2.woods[0].spec='280 × 70 мм';v2.woods[0].price=3333;
+ const customPrimer=v2.items.find(x=>x.id==='primer');
+ customPrimer.price=9999;customPrimer.packSize=10;customPrimer.smallPackSize=2;customPrimer.smallPackPrice=2500;
+ const up=normalizeConfig(v2);
+ assert.equal(up.calcModelVersion,3);
+ assert.equal(up.woods[0].spec,'420 × 70 × 15 мм');
+ assert.equal(up.woods[0].price,3333);
+ assert.equal(up.items.find(x=>x.id==='primer').price,9999);
+ assert.equal(up.items.find(x=>x.id==='primer').packSize,10);
+ // putty with packSize <= 1 does not get invalid smallPackSize = 1
+ const smallPuttyV2=seed();smallPuttyV2.calcModelVersion=2;
+ const sp=smallPuttyV2.items.find(x=>x.id==='putty');sp.packSize=1;delete sp.smallPackSize;delete sp.smallPackPrice;
+ const upSmall=normalizeConfig(smallPuttyV2);
+ assert.equal(upSmall.items.find(x=>x.id==='putty').smallPackSize,undefined);
+ validateConfig(upSmall);
+ // Validation rejects incomplete or invalid small pack fields
+ const c=seed();
+ const onlySize=structuredClone(c);delete onlySize.items.find(x=>x.id==='putty').smallPackPrice;
+ assert.throws(()=>validateConfig(onlySize),/Укажите и объём, и цену малой упаковки/);
+ const onlyPrice=structuredClone(c);delete onlyPrice.items.find(x=>x.id==='putty').smallPackSize;
+ assert.throws(()=>validateConfig(onlyPrice),/Укажите и объём, и цену малой упаковки/);
+ const tooBig=structuredClone(c);tooBig.items.find(x=>x.id==='putty').smallPackSize=5;
+ assert.throws(()=>validateConfig(tooBig),/меньше основной/);
+ const zeroPrice=structuredClone(c);zeroPrice.items.find(x=>x.id==='putty').smallPackPrice=0;
+ assert.throws(()=>validateConfig(zeroPrice),/больше нуля/);
+ const noSmall=structuredClone(c);delete noSmall.items.find(x=>x.id==='putty').smallPackSize;delete noSmall.items.find(x=>x.id==='putty').smallPackPrice;
+ validateConfig(noSmall);
 });

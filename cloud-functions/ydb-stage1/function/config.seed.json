@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "calcModelVersion": 2,
+  "calcModelVersion": 3,
   "demo": false,
   "note": "Ориентировочный расчёт. Окончательная стоимость согласуется после осмотра объекта. Цены материалов уточняются при составлении сметы.",
   "exclusions": "В расчёт входят выбранные материалы и перечисленные работы. Демонтаж старого покрытия, ремонт и выравнивание основания, доставка, подъём, плинтусы и вывоз мусора рассчитываются отдельно — если они нужны.",
@@ -64,7 +64,7 @@
       "name": "Дуб · натур",
       "active": true,
       "note": "",
-      "spec": "280 × 70 мм",
+      "spec": "420 × 70 × 15 мм",
       "price": 2750
     },
     {
@@ -72,15 +72,15 @@
       "name": "Дуб · рустик",
       "active": true,
       "note": "",
-      "spec": "210 × 70 мм",
+      "spec": "420 × 70 × 15 мм",
       "price": 2300
     },
     {
       "id": "radial",
-      "name": "Дуб · радиальный",
+      "name": "Дуб · селект",
       "active": true,
       "note": "",
-      "spec": "420 × 70 мм",
+      "spec": "420 × 70 × 15 мм",
       "price": 6000
     }
   ],
@@ -254,17 +254,21 @@
     },
     {
       "id": "primer",
-      "name": "Грунт основания · расчётный резерв",
-      "price": 270,
+      "name": "Грунт основания · Berger Primer P",
+      "price": 22650,
       "kind": "material",
-      "unit": "m2",
-      "consumption": 1,
+      "unit": "pack",
+      "consumption": 0.02,
       "group": "chem",
       "owner": "chem",
-      "spec": "Марку и расход уточним",
+      "spec": "5,5 кг · расход 0,11 кг/м²",
       "waste": 0,
       "active": true,
-      "note": ""
+      "note": "",
+      "packSize": 5.5,
+      "packUnit": "кг",
+      "smallPackSize": 1.1,
+      "smallPackPrice": 5250
     },
     {
       "id": "ply-sheet",
@@ -357,18 +361,20 @@
     {
       "id": "putty",
       "name": "Шпаклёвочный состав · Berger",
-      "price": 14500,
+      "price": 14400,
       "kind": "material",
       "unit": "pack",
       "consumption": 0.02,
       "group": "chem",
       "owner": "chem",
-      "spec": "5 л · на 50 м²",
+      "spec": "5 л · на 50 м² (также 1 л)",
       "waste": 0,
       "active": true,
       "note": "",
       "packSize": 5,
-      "packUnit": "л"
+      "packUnit": "л",
+      "smallPackSize": 1,
+      "smallPackPrice": 3250
     },
     {
       "id": "abrasives",

@@ -93,8 +93,8 @@ function createAdminHandler({storage,telegram,max,email,gallery,hero,priceSync,e
    if(event.queryStringParameters?.view==='price-sync'&&['/api/admin/config','/api/admin/publish'].includes(route)){
     if(!priceSync)fail(503,'Синхронизация цен пока недоступна');
     if(route==='/api/admin/config'&&method==='GET')return reply(200,await priceSync.status());
-    if(route==='/api/admin/config'&&method==='PUT'){const b=json(1024);return reply(200,await priceSync.configure(b.revision,b.enabled))}
-    if(route==='/api/admin/publish'&&method==='POST'){const b=json(1024);if(b.action!=='check')fail(400,'Неизвестное действие');return reply(200,await priceSync.check())}
+    if(route==='/api/admin/config'&&method==='PUT'){const b=json(1024);return reply(200,await priceSync.configure(b.revision,b.enabled,b.intervalDays))}
+    if(route==='/api/admin/publish'&&method==='POST'){const b=json(1024);if(b.action!=='check')fail(400,'Неизвестное действие');return reply(200,await priceSync.check(true,b.itemId??null))}
     fail(405,'Метод не поддерживается');
    }
    const stateReply=async()=>{const st=await storage.state();return reply(200,{...st,draft:normalizeConfig(st.draft),published:{...st.published,config:normalizeConfig(st.published.config)}})};

@@ -78,8 +78,7 @@ try{
 
  if(!baseline){
   if(candidate||!process.argv[4])assert.equal(await page.locator('#published-rates').count(),0);
-  await page.locator('img').evaluateAll(es=>es.forEach(e=>e.loading='eager'));
-  await page.waitForFunction(()=>[...document.images].every(e=>e.complete&&e.naturalWidth>0),{},{timeout:60000});
+  await page.waitForFunction(()=>{for(const e of document.images)if(e.loading!=='eager')e.loading='eager';return document.images.length>0&&[...document.images].every(e=>e.complete&&e.naturalWidth>0);},{},{timeout:60000});
   const choices=[];
   for(const dpr of [1,2,3]){
    const mobile=await browser.newContext({viewport:{width:390,height:900},deviceScaleFactor:dpr});
