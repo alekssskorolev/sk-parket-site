@@ -115,7 +115,7 @@
       {
         "active": true,
         "consumption": 1,
-        "group": "base",
+        "group": "work",
         "id": "prime-work",
         "kind": "work",
         "name": "Грунтование стяжки",
@@ -143,13 +143,13 @@
       {
         "active": true,
         "consumption": 0.4299919376511691,
-        "group": "base",
+        "group": "chem",
         "id": "ply-sheet",
         "kind": "material",
         "name": "Фанера ФК · 12 мм",
         "note": "",
         "owner": "none",
-        "price": 1500,
+        "price": 2173,
         "spec": "1 525 × 1 525 мм",
         "unit": "sheet",
         "waste": 10
@@ -157,7 +157,7 @@
       {
         "active": true,
         "consumption": 1,
-        "group": "base",
+        "group": "work",
         "id": "ply-mount",
         "kind": "work",
         "name": "Монтаж фанеры",
@@ -171,7 +171,7 @@
       {
         "active": true,
         "consumption": 1,
-        "group": "base",
+        "group": "work",
         "id": "ply-sand",
         "kind": "work",
         "name": "Шлифовка фанеры",
@@ -208,7 +208,7 @@
         "note": "",
         "owner": "chem",
         "price": 85,
-        "spec": "",
+        "spec": "Саморезы, дюбели, финишные гвозди",
         "unit": "m2",
         "waste": 0
       },
@@ -254,7 +254,7 @@
         "note": "",
         "owner": "none",
         "price": 150,
-        "spec": "",
+        "spec": "Шкурка, валики",
         "unit": "m2",
         "waste": 0
       },

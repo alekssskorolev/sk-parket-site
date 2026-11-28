@@ -1,6 +1,7 @@
 class InputError extends Error {constructor(message){super(message);this.status=422;}}
 /* Shared calculation engine: used by site, admin preview and server. No executable formulas in data. */
 export function isChemical(x,key){return key==='finishes'||key==='items'&&x.kind==='material'&&x.unit==='pack'}
+export function estimateGroup(x){return x.group==='base'?(x.kind==='work'?'work':'chem'):x.group}
 export function materialData(x,key){const finish=key==='finishes',match=String(x.spec||'').match(/(\d+(?:[.,]\d+)?)\s*(кг|л)(?=\s|[·;,.]|$)/u),size=x.packSize||(match?Number(match[1].replace(',','.')):1),packUnit=finish?'л':x.packUnit||(match?match[2]:'уп.');const usage=finish?size/x.coverage:x.consumption*size;return {size,packUnit,usage,rate:x.pricingMode==='area'?x.areaPrice:finish?x.price/x.coverage:x.price*x.consumption,mode:x.pricingMode||'pack'}}
 // Changing a table's price per m² must not switch the purchase method.
 export function updateMaterialRate(x,key,rate){
@@ -58,18 +59,23 @@ export function calculate(c,s) {
  };
  const woodArea=Math.ceil(area*(1+pattern.waste/100)*10-1e-8)/10;
  add(wood.name,wood.spec+' · '+woodArea+' м² · запас '+pattern.waste+'%'+(wood.note?' · '+wood.note:''),wood.price,woodArea,'material','wood',!!s.ownParquet,pattern.individual&&!s.ownParquet);
- add('Укладка · '+pattern.name,area+' м² · '+pattern.note,pattern.price,area,'work','work',false,pattern.individual);
- const unique=new Set([...base.recipe,...(base.mode==='choose'?foundation.recipe:[]),...c.common]);
- for(const id of unique){const x=c.items.find(x=>x.id===id&&x.active);if(!x)throw new InputError('Некорректный состав');
-  if(isChemical(x,'items')&&x.pricingMode==='area'){const m=materialData(x,'items'),quantity=area*(1+x.waste/100);add(x.name,area+' м² · расход '+q(m.usage)+' '+m.packUnit+'/м²'+(x.waste?' · запас '+x.waste+'%':'')+' · '+x.spec,x.areaPrice,quantity,x.kind,x.group,!!s.ownSupplies&&x.owner==='chem',false,'м²');continue}
+ const seen=new Set();
+ const addItem=id=>{
+  if(seen.has(id))return;seen.add(id);
+  const x=c.items.find(x=>x.id===id&&x.active);if(!x)throw new InputError('Некорректный состав');
+  const group=estimateGroup(x);
+  if(isChemical(x,'items')&&x.pricingMode==='area'){const m=materialData(x,'items'),quantity=area*(1+x.waste/100);add(x.name,area+' м² · расход '+q(m.usage)+' '+m.packUnit+'/м²'+(x.waste?' · запас '+x.waste+'%':'')+' · '+x.spec,x.areaPrice,quantity,x.kind,group,!!s.ownSupplies&&x.owner==='chem',false,'м²');return}
   const raw=area*x.consumption*(1+x.waste/100),quantity=x.unit==='m2'?q(raw):Math.ceil(raw-1e-8);
   const unit={m2:'м²',pack:'уп.',sheet:'лист.'}[x.unit];
-  add(x.name,[quantity+' '+unit,x.spec,x.note].filter(Boolean).join(' · '),x.price,quantity,x.kind,x.group,!!s.ownSupplies&&x.owner==='chem',false,unit);
- }
+  add(x.name,[quantity+' '+unit,x.spec,x.note].filter(Boolean).join(' · '),x.price,quantity,x.kind,group,!!s.ownSupplies&&x.owner==='chem',false,unit);
+ };
+ for(const id of [...base.recipe,...(base.mode==='choose'?foundation.recipe:[])])addItem(id);
+ add('Укладка · '+pattern.name,area+' м² · '+pattern.note,pattern.price,area,'work','work',false,pattern.individual);
+ for(const id of c.common)addItem(id);
  const packs=Math.ceil(area/finish.coverage-1e-8);
  if(finish.pricingMode==='area'){const m=materialData(finish,'finishes');add('Лак · '+finish.name,area+' м² · расход '+q(m.usage)+' л/м² на все 3 слоя · '+finish.spec,finish.areaPrice,area,'material','chem',!!s.ownSupplies,false,'м²')}else add('Лак · '+finish.name,packs+' уп. × '+finish.packSize+' л · '+finish.spec+' · 1 уп. на '+finish.coverage+' м² на весь цикл',finish.price,packs,'material','chem',!!s.ownSupplies,false,'уп.');
  const total=rows.reduce((a,x)=>x.cost?[a[0]+x.cost[0],a[1]+x.cost[1]]:a,[0,0]);
- const titles={wood:'Паркет',base:'Подготовка основания',chem:'Клей, химия и расходники',work:'Работы по паркету'};
+ const titles={wood:'Паркет',chem:'Материалы',work:'Работы'};
  const groups=Object.entries(titles).map(([id,title])=>({title,rows:rows.filter(x=>x.group===id)})).filter(g=>g.rows.length);
  const scope=[base.note,base.mode==='choose'?foundation.note:'',calculationExclusions(c)].filter(Boolean).join(' ');
  return {total,groups,scope,partial:pattern.individual,area,pattern:pattern.name,base:base.name,spec:wood.name+' · '+wood.spec+'; '+(base.mode==='existing'?base.name:foundation.name)+'; '+finish.name,selection:{area,wood:wood.id,finish:finish.id,pattern:pattern.id,base:base.id,foundation:foundation.id,ownParquet:!!s.ownParquet,ownSupplies:!!s.ownSupplies}};
