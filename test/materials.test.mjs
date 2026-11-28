@@ -21,7 +21,7 @@ test('quick rate edits preserve package purchasing and consumption',()=>{
  const coverage=finish.coverage,consumption=glue.consumption;
  updateMaterialRate(finish,'finishes',1500);assert.equal(finish.pricingMode,undefined);assert.equal(finish.coverage,coverage);assert.equal(finish.price,1500*coverage);assert.equal(materialData(finish,'finishes').rate,1500);
  updateMaterialRate(glue,'items',2000);assert.equal(glue.pricingMode,undefined);assert.equal(glue.consumption,consumption);assert.equal(glue.price,2000/consumption);assert.equal(materialData(glue,'items').rate,2000);validateConfig(c);
- let r=calculate(c,{...select(c),area:17});let row=r.groups.flatMap(g=>g.rows).find(x=>x.name.startsWith('Лак ·'));assert.equal(row.quantity,2);assert.equal(row.unit,'уп.');assert.deepEqual(row.cost,[48000,48000]);
+ let r=calculate(c,{...select(c),finish:finish.id,area:17});let row=r.groups.flatMap(g=>g.rows).find(x=>x.name.startsWith('Лак ·'));assert.equal(row.quantity,2);assert.equal(row.unit,'уп.');assert.deepEqual(row.cost,[48000,48000]);
  finish.pricingMode='pack';updateMaterialRate(finish,'finishes',1000);assert.equal(finish.pricingMode,'pack');assert.equal(finish.price,16000);
  finish.pricingMode='area';finish.areaPrice=100;const packPrice=finish.price;updateMaterialRate(finish,'finishes',123);assert.equal(finish.pricingMode,'area');assert.equal(finish.price,packPrice);assert.equal(finish.areaPrice,123);
  const before=JSON.stringify(glue);assert.throws(()=>updateMaterialRate(glue,'items',10000000));assert.equal(JSON.stringify(glue),before);assert.throws(()=>updateMaterialRate(glue,'items',NaN));
@@ -83,8 +83,9 @@ test('normalizeConfig safely upgrades legacy YDB v16 config without losing price
  const norm=normalizeConfig(raw);
  assert.equal(JSON.stringify(raw),snapshot,'normalizeConfig must not mutate input');
  validateConfig(norm);
- assert.equal(norm.calcModelVersion,3);
+ assert.equal(norm.calcModelVersion,4);
  for(const id of ['natur','rustic','radial'])assert.equal(norm.woods.find(w=>w.id===id).spec,'420 × 70 × 15 мм');
+ assert.deepEqual(norm.woods.map(w=>w.id),['rustic','natur','radial']);
  const normPutty=norm.items.find(x=>x.id==='putty');
  assert.equal(normPutty.price,15200);assert.equal(normPutty.smallPackSize,1);assert.equal(normPutty.smallPackPrice,3250);
  const normPrimer=norm.items.find(x=>x.id==='primer');
@@ -98,7 +99,7 @@ test('normalizeConfig safely upgrades legacy YDB v16 config without losing price
  assert.ok(screedLevel&&screedLevel.price===0&&screedLevel.kind==='work'&&screedLevel.active===true);
  assert.deepEqual(norm.bases.map(x=>x.id),['flat-screed','screed','ready','old','unknown','custom-base']);
  assert.equal(norm.defaults.bases,'flat-screed');
- assert.deepEqual(norm.bases.find(x=>x.id==='screed').recipe,['screed-level']);
+ assert.deepEqual(norm.bases.find(x=>x.id==='screed').recipe,['level-prime-work','screed-level','level-mix']);
  assert.deepEqual(norm.bases.find(x=>x.id==='ready').recipe,['ply-sand']);
  assert.ok(!norm.foundations.find(x=>x.id==='plywood').recipe.includes('primer'));
  assert.ok(!norm.foundations.find(x=>x.id==='plywood').recipe.includes('prime-work'));
@@ -324,7 +325,7 @@ test('normalizeConfig v2->v3 preserves custom primer and user prices, and valida
  const customPrimer=v2.items.find(x=>x.id==='primer');
  customPrimer.price=9999;customPrimer.packSize=10;customPrimer.smallPackSize=2;customPrimer.smallPackPrice=2500;
  const up=normalizeConfig(v2);
- assert.equal(up.calcModelVersion,3);
+ assert.equal(up.calcModelVersion,4);
  assert.equal(up.woods[0].spec,'420 × 70 × 15 мм');
  assert.equal(up.woods[0].price,3333);
  assert.equal(up.items.find(x=>x.id==='primer').price,9999);
@@ -347,4 +348,83 @@ test('normalizeConfig v2->v3 preserves custom primer and user prices, and valida
  assert.throws(()=>validateConfig(zeroPrice),/больше нуля/);
  const noSmall=structuredClone(c);delete noSmall.items.find(x=>x.id==='putty').smallPackSize;delete noSmall.items.find(x=>x.id==='putty').smallPackPrice;
  validateConfig(noSmall);
+});
+test('v4 model: screed leveling stage (only for screed), 3 finishes + royalmatt, woods order, and v3->v4 upgrade',()=>{
+ const c=seed();
+ c.margins={workLow:0,workHigh:0,materialLow:0,materialHigh:0};
+ validateConfig(c);
+ assert.equal(c.calcModelVersion,4);
+ assert.deepEqual(c.woods.map(w=>w.id),['rustic','natur','radial']);
+ assert.deepEqual(c.finishes.map(f=>f.id),['eco','premium','royalmatt']);
+ assert.equal(c.defaults.finishes,'premium');
+ assert.equal(c.presets.find(p=>p.id==='econom').finish,'eco');
+ assert.equal(c.presets.find(p=>p.id==='standard').finish,'premium');
+ assert.equal(c.presets.find(p=>p.id==='premium').finish,'royalmatt');
+ // Screed includes level-prime-work (20) before screed-level in Works, and level-mix (150) with note in Materials
+ const rScreed=calculate(c,{...select(c),base:'screed',foundation:'plywood',area:20});
+ const works=rScreed.groups.find(g=>g.title==='Работы').rows;
+ const mats=rScreed.groups.find(g=>g.title==='Материалы').rows;
+ const lpIdx=works.findIndex(x=>x.name==='Грунтование стяжки'&&x.detail.includes('Перед выравниванием стяжки'));
+ const slIdx=works.findIndex(x=>x.name==='Выравнивание стяжки');
+ assert.ok(lpIdx>=0&&slIdx>lpIdx,'level-prime-work must appear before screed-level');
+ assert.deepEqual(works[lpIdx].cost,[400,400]);
+ const mixRow=mats.find(x=>x.name==='Самовыравнивающаяся смесь');
+ assert.ok(mixRow&&mixRow.detail.includes('Конечная стоимость зависит от перепада высот стяжки'));
+ assert.deepEqual(mixRow.cost,[3000,3000]);
+ // Non-screed bases strictly exclude all 3 leveling items even if polluted into recipes/common
+ const polluted=structuredClone(c);
+ for(const b of polluted.bases)if(b.id!=='screed')b.recipe.push('level-prime-work','screed-level','level-mix');
+ polluted.common.push('level-prime-work','screed-level','level-mix');
+ for(const baseId of ['flat-screed','ready','old','unknown']){
+  const r=calculate(polluted,{...select(c),base:baseId,foundation:'plywood',area:20});
+  const allRows=r.groups.flatMap(g=>g.rows);
+  assert.ok(!allRows.some(x=>x.name==='Выравнивание стяжки'||x.name==='Самовыравнивающаяся смесь'||(x.name==='Грунтование стяжки'&&x.detail.includes('Перед выравниванием стяжки'))),baseId+' must exclude screed leveling');
+ }
+ // v3 -> v4 upgrade swaps [natur, rustic, radial] -> [rustic, natur, radial], adds royalmatt & leveling items, preserves user prices
+ const v3=seed();
+ v3.calcModelVersion=3;
+ v3.items=v3.items.filter(x=>x.id!=='level-mix'&&x.id!=='level-prime-work');
+ v3.bases.find(b=>b.id==='screed').recipe=['screed-level'];
+ v3.woods=[
+  {id:'natur',name:'Дуб · натур',active:true,note:'',spec:'420 × 70 × 15 мм',price:2999},
+  {id:'rustic',name:'Дуб · рустик',active:true,note:'',spec:'420 × 70 × 15 мм',price:2444},
+  {id:'radial',name:'Дуб · селект',active:true,note:'',spec:'420 × 70 × 15 мм',price:6111}
+ ];
+ v3.finishes=[
+  {id:'eco',name:'Berger Eco Gold · 1-компонентный',active:true,note:'',spec:'3 слоя',price:15100,packSize:5,coverage:16},
+  {id:'premium',name:'Berger · 2-компонентный',active:true,note:'',spec:'3 слоя; модель уточняется',price:28100,packSize:5.5,coverage:17.6}
+ ];
+ v3.defaults.finishes='eco';
+ v3.presets.find(p=>p.id==='standard').finish='eco';
+ v3.presets.find(p=>p.id==='premium').finish='premium';
+ const up=normalizeConfig(v3);
+ validateConfig(up);
+ assert.equal(up.calcModelVersion,4);
+ assert.deepEqual(up.woods.map(w=>[w.id,w.price]),[['rustic',2444],['natur',2999],['radial',6111]]);
+ assert.equal(up.finishes.find(f=>f.id==='eco').price,15100);
+ assert.equal(up.finishes.find(f=>f.id==='eco').name,'Berger Aqua-Seal SmartHome · 1-компонентный');
+ assert.equal(up.finishes.find(f=>f.id==='premium').price,28100);
+ assert.equal(up.finishes.find(f=>f.id==='premium').name,'Berger Aqua-Seal CeramicStar · 2-компонентный');
+ assert.equal(up.finishes.find(f=>f.id==='royalmatt').price,36400);
+ assert.equal(up.defaults.finishes,'premium');
+ assert.equal(up.presets.find(p=>p.id==='standard').finish,'premium');
+ assert.equal(up.presets.find(p=>p.id==='premium').finish,'royalmatt');
+ assert.deepEqual(up.bases.find(b=>b.id==='screed').recipe,['level-prime-work','screed-level','level-mix']);
+});
+test('zero margin renders single approximate price with ≈ in site, admin, and email formatters',()=>{
+ const siteSrc=fs.readFileSync(new URL('../web-cloud/site.js',import.meta.url),'utf8');
+ const pubSiteSrc=fs.readFileSync(new URL('../public/site.js',import.meta.url),'utf8');
+ const adminSrc=fs.readFileSync(new URL('../cloud-functions/ydb-stage1/function/admin-public/admin.js',import.meta.url),'utf8');
+ const pubAdminSrc=fs.readFileSync(new URL('../public/admin.js',import.meta.url),'utf8');
+ const emailSrc=fs.readFileSync(new URL('../cloud-functions/ydb-stage1/function/email.js',import.meta.url),'utf8');
+ for(const src of [siteSrc,pubSiteSrc]){
+  const money=n=>new Intl.NumberFormat('ru-RU').format(Math.round(n))+' ₽';
+  const rangeFn=new Function('money','r',src.match(/function rangeText\(r\)\{([\s\S]*?)\}/)[1]);
+  assert.equal(rangeFn(money,[12000,12000]),'≈ '+money(12000));
+  assert.equal(rangeFn(money,[10000,12000]),money(10000)+'–'+money(12000));
+ }
+ for(const src of [adminSrc,pubAdminSrc]){
+  assert.match(src,/Math\.round\(r\[0\]\)===Math\.round\(r\[1\]\)\?'≈ '\+fmt\(r\[0\]\)/);
+ }
+ assert.match(emailSrc,/Math\.round\(range\[0\]\)===Math\.round\(range\[1\]\)\?'≈ '\+Number\(range\[0\]\)\.toLocaleString\('ru-RU'\)\+' ₽'/);
 });

@@ -52,7 +52,7 @@ test('admin config endpoints normalize legacy draft and published configs withou
  const r=await f.handler(event('/api/admin/config','GET',undefined,{cookie:s.cookie}));
  assert.equal(r.statusCode,200);
  const body=JSON.parse(r.body);
- assert.equal(body.draft.calcModelVersion,3);assert.equal(body.published.config.calcModelVersion,3);
+ assert.equal(body.draft.calcModelVersion,4);assert.equal(body.published.config.calcModelVersion,4);
  assert.equal(body.draft.defaults.bases,'flat-screed');assert.equal(body.draft.presets.length,3);
  assert.equal(JSON.stringify(legacy),snap);
 });

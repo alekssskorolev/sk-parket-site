@@ -4,7 +4,7 @@ const nodemailer=require('nodemailer');
 const address=x=>typeof x==='string'&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(x)&&x.length<=254;
 const normalizeEmail=x=>typeof x==='string'?x.trim().toLowerCase():'';
 const fail=(status,message)=>{throw Object.assign(Error(message),{status,publicError:true})};
-const money=range=>range.map(x=>Number(x).toLocaleString('ru-RU')).join(' — ')+' ₽';
+const money=range=>Math.round(range[0])===Math.round(range[1])?'≈ '+Number(range[0]).toLocaleString('ru-RU')+' ₽':range.map(x=>Number(x).toLocaleString('ru-RU')).join(' — ')+' ₽';
 const escapeHTML=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function safeError(err){
  if(err?.message==='Not accepted')return 'Почтовый сервер не принял адрес получателя';

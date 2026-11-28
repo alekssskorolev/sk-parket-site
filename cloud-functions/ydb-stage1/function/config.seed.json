@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "calcModelVersion": 3,
+  "calcModelVersion": 4,
   "demo": false,
   "note": "Ориентировочный расчёт. Окончательная стоимость согласуется после осмотра объекта. Цены материалов уточняются при составлении сметы.",
   "exclusions": "В расчёт входят выбранные материалы и перечисленные работы. Демонтаж старого покрытия, ремонт и выравнивание основания, доставка, подъём, плинтусы и вывоз мусора рассчитываются отдельно — если они нужны.",
@@ -12,7 +12,7 @@
   },
   "defaults": {
     "woods": "natur",
-    "finishes": "eco",
+    "finishes": "premium",
     "patterns": "herringbone",
     "bases": "flat-screed",
     "foundations": "plywood"
@@ -38,7 +38,7 @@
       "active": true,
       "isDefault": true,
       "wood": "natur",
-      "finish": "eco",
+      "finish": "premium",
       "pattern": "herringbone",
       "foundation": "plywood",
       "glue": "glue",
@@ -51,7 +51,7 @@
       "active": true,
       "isDefault": false,
       "wood": "radial",
-      "finish": "premium",
+      "finish": "royalmatt",
       "pattern": "herringbone",
       "foundation": "plywood",
       "glue": "glue",
@@ -60,20 +60,20 @@
   ],
   "woods": [
     {
-      "id": "natur",
-      "name": "Дуб · натур",
-      "active": true,
-      "note": "",
-      "spec": "420 × 70 × 15 мм",
-      "price": 2750
-    },
-    {
       "id": "rustic",
       "name": "Дуб · рустик",
       "active": true,
       "note": "",
       "spec": "420 × 70 × 15 мм",
       "price": 2300
+    },
+    {
+      "id": "natur",
+      "name": "Дуб · натур",
+      "active": true,
+      "note": "",
+      "spec": "420 × 70 × 15 мм",
+      "price": 2750
     },
     {
       "id": "radial",
@@ -87,21 +87,31 @@
   "finishes": [
     {
       "id": "eco",
-      "name": "Berger Eco Gold · 1-компонентный",
+      "name": "Berger Aqua-Seal SmartHome · 1-компонентный",
       "active": true,
       "note": "",
       "spec": "3 слоя",
-      "price": 21500,
+      "price": 14950,
       "packSize": 5,
       "coverage": 16
     },
     {
       "id": "premium",
-      "name": "Berger · 2-компонентный",
+      "name": "Berger Aqua-Seal CeramicStar · 2-компонентный",
       "active": true,
       "note": "",
-      "spec": "3 слоя; модель уточняется",
-      "price": 34000,
+      "spec": "3 слоя",
+      "price": 27950,
+      "packSize": 5.5,
+      "coverage": 17.6
+    },
+    {
+      "id": "royalmatt",
+      "name": "Berger Aqua-Seal 2KPU RoyalMat · 2-компонентный",
+      "active": true,
+      "note": "",
+      "spec": "3 слоя · ультраматовый",
+      "price": 36400,
       "packSize": 5.5,
       "coverage": 17.6
     }
@@ -174,7 +184,9 @@
       "note": "Для невыровненной стяжки в расчёт добавляется выравнивание равнителем. Точный объём подготовки определим при осмотре.",
       "mode": "choose",
       "recipe": [
-        "screed-level"
+        "level-prime-work",
+        "screed-level",
+        "level-mix"
       ]
     },
     {
@@ -442,6 +454,34 @@
       "group": "work",
       "owner": "none",
       "spec": "Выравнивание равнителем",
+      "waste": 0,
+      "active": true,
+      "note": ""
+    },
+    {
+      "id": "level-mix",
+      "name": "Самовыравнивающаяся смесь",
+      "price": 150,
+      "kind": "material",
+      "unit": "m2",
+      "consumption": 1,
+      "group": "chem",
+      "owner": "none",
+      "spec": "",
+      "waste": 0,
+      "active": true,
+      "note": "Конечная стоимость зависит от перепада высот стяжки"
+    },
+    {
+      "id": "level-prime-work",
+      "name": "Грунтование стяжки",
+      "price": 20,
+      "kind": "work",
+      "unit": "m2",
+      "consumption": 1,
+      "group": "work",
+      "owner": "none",
+      "spec": "Перед выравниванием стяжки",
       "waste": 0,
       "active": true,
       "note": ""

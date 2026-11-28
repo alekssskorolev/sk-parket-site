@@ -38,7 +38,7 @@ export function createPriceSyncAdmin({api,toast,canChange,onChanged,onManual}){
   const box=node('section',undefined,'panel price-sync-panel');
   box.append(
    node('h2','Обновление цен из магазинов'),
-   node('p','Автоматическая проверка 8 позиций: паркет (piterparket.ru) и паркетная химия (parquetsale.ru).','muted')
+   node('p','Автоматическая проверка '+(state.items?.length||9)+' позиций: паркет (piterparket.ru) и паркетная химия (parquetsale.ru).','muted')
   );
 
   const controls=node('div',undefined,'price-sync-controls');

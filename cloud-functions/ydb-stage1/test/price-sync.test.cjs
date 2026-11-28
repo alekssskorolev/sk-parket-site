@@ -14,8 +14,9 @@ const defaultResults=()=>({
  'woods/natur':{ok:true,price:2850,source:SOURCE_BY_ID.get('woods/natur').url},
  'woods/radial':{ok:true,price:6100,source:SOURCE_BY_ID.get('woods/radial').url},
  'items/glue':{ok:true,price:10800,source:SOURCE_BY_ID.get('items/glue').url},
- 'finishes/eco':{ok:true,price:22000,source:SOURCE_BY_ID.get('finishes/eco').url},
- 'finishes/premium':{ok:true,price:34500,source:SOURCE_BY_ID.get('finishes/premium').url},
+ 'finishes/eco':{ok:true,price:15400,source:SOURCE_BY_ID.get('finishes/eco').url},
+ 'finishes/premium':{ok:true,price:28500,source:SOURCE_BY_ID.get('finishes/premium').url},
+ 'finishes/royalmatt':{ok:true,price:37000,source:SOURCE_BY_ID.get('finishes/royalmatt').url},
  'items/putty':{ok:true,price:14800,smallPrice:3300,source:SOURCE_BY_ID.get('items/putty').url},
  'items/primer':{ok:true,price:23000,smallPrice:5300,source:SOURCE_BY_ID.get('items/primer').url}
 });
@@ -73,12 +74,15 @@ test('parseParquetsale parses single and dual packs and ignores stub content="15
  const glue=SOURCE_BY_ID.get('items/glue');
  const eco=SOURCE_BY_ID.get('finishes/eco');
  const premium=SOURCE_BY_ID.get('finishes/premium');
+ const royalmatt=SOURCE_BY_ID.get('finishes/royalmatt');
  const putty=SOURCE_BY_ID.get('items/putty');
  const primer=SOURCE_BY_ID.get('items/primer');
 
  assert.equal(parseParquetsale(parquetHtml('Клей Berger Bond M1X',[['Объем: 7 кг','11 200 ₽','15150'],['Объем: 14 кг','21 500 ₽','15150']]),glue).price,11200);
  assert.equal(parseParquetsale(parquetHtml('Лак Berger Aqua-Seal SmartHome',[['Объем: 5 л','18 900','15150'],['Объем: 1 л','4 200','15150']]),eco).price,18900);
  assert.equal(parseParquetsale(parquetHtml('Лак Berger Aqua-Seal CeramicStar',[['Объем: 5,5 л','31 400','15150']]),premium).price,31400);
+ assert.equal(parseParquetsale(parquetHtml('Лак Berger Aqua-Seal 2KPU RoyalMat',[['Объем: 5,5 л','36 400','15150']]),royalmatt).price,36400);
+ assert.equal(parseParquetsale(parquetHtml('2-х компонентный полиуретановый лак Berger Aqua-Seal 2KPU NaturalWhite',[['Объем: 5,5 л','36 400 ₽','15150']]),royalmatt).price,36400);
 
  const pafukiRes=parseParquetsale(parquetHtml('Berger Aqua-Seal Pafuki',[['Объем: 5 л','14&nbsp;400 ₽','15150'],['Объем: 1 л','3 250 ₽','15150']]),putty);
  assert.equal(pafukiRes.price,14400);
@@ -130,11 +134,11 @@ test('default intervalDays is 3, configurable 1..30, validated and used in nextS
  assert.equal(st2.enabled,true);assert.equal(st2.intervalDays,5);
 });
 
-test('manual mode previews all 8 items or single item without changing draft/published',async()=>{
+test('manual mode previews all 9 items or single item without changing draft/published',async()=>{
  const f=await fixture(),before=f.raw();
  assert.equal((await f.sync.status()).enabled,false);
  const st=await f.sync.check();
- assert.equal(f.calls(),1);assert.equal(f.lastIds().length,8);
+ assert.equal(f.calls(),1);assert.equal(f.lastIds().length,9);
  assert.deepEqual(f.raw().draft,before.draft);assert.deepEqual(f.raw().published,before.published);
  assert.equal(st.lastPrice,10800);
  assert.equal(st.items.find(x=>x.id==='items/putty').lastSmallPrice,3300);
@@ -146,7 +150,7 @@ test('manual mode previews all 8 items or single item without changing draft/pub
  await assert.rejects(f.sync.check(true,'unknown/item'),e=>e.status===400);
 });
 
-for(const area of [false,true])test('automatic check updates all 8 items in one version, preserving area mode and unrelated draft edits; area='+area,async()=>{
+for(const area of [false,true])test('automatic check updates all 9 items in one version, preserving area mode and unrelated draft edits; area='+area,async()=>{
  const f=await fixture({area});
  await f.sync.configure(1,true,3);
  // Edit unrelated item (ply-sheet) — must NOT disable sync and must stay in draft only
@@ -158,13 +162,14 @@ for(const area of [false,true])test('automatic check updates all 8 items in one 
  assert.equal(p.published.version,2);
  assert.equal(p.published.config.woods.find(x=>x.id==='natur').price,2850);
  assert.equal(p.published.config.items.find(x=>x.id==='glue').price,10800);
+ assert.equal(p.published.config.finishes.find(x=>x.id==='royalmatt').price,37000);
  assert.equal(p.published.config.items.find(x=>x.id==='putty').price,14800);
  assert.equal(p.published.config.items.find(x=>x.id==='putty').smallPackPrice,3300);
  assert.equal(p.published.config.items.find(x=>x.id==='primer').price,23000);
  assert.equal(p.published.config.items.find(x=>x.id==='primer').smallPackPrice,5300);
  if(area){
   const g=p.published.config.items.find(x=>x.id==='glue');assert.equal(g.areaPrice,10800*g.consumption);
-  const eco=p.published.config.finishes.find(x=>x.id==='eco');assert.equal(eco.areaPrice,22000/eco.coverage);
+  const eco=p.published.config.finishes.find(x=>x.id==='eco');assert.equal(eco.areaPrice,15400/eco.coverage);
  }
  assert.equal(p.draft.items.find(x=>x.id==='ply-sheet').price,2450);
  assert.equal(p.published.config.items.find(x=>x.id==='ply-sheet').price,before.published.config.items.find(x=>x.id==='ply-sheet').price);
@@ -185,7 +190,7 @@ test('partial errors (store failure, >30% jump on main or small pack, or manual 
   }
  });
  // Add manual draft on finishes/eco BEFORE enabling — enabling is allowed, eco is skipped on check
- await f.edit(p=>{p.draft.finishes.find(x=>x.id==='eco').price=23100;return p});
+ await f.edit(p=>{p.draft.finishes.find(x=>x.id==='eco').price=15900;return p});
  await f.sync.configure(f.raw().revision,true,3);
  const st=await f.sync.check();
  const p=f.raw();
@@ -198,12 +203,13 @@ test('partial errors (store failure, >30% jump on main or small pack, or manual 
  assert.equal(p.published.config.items.find(x=>x.id==='putty').price,14400);
  assert.equal(p.published.config.items.find(x=>x.id==='putty').smallPackPrice,3250);
  assert.match(st.items.find(x=>x.id==='items/putty').lastError,/30%/);
- assert.equal(p.published.config.finishes.find(x=>x.id==='eco').price,21500);
+ assert.equal(p.published.config.finishes.find(x=>x.id==='eco').price,14950);
  assert.match(st.items.find(x=>x.id==='finishes/eco').lastError,/ручной черновик/);
  // Healthy items updated normally!
  assert.equal(p.published.config.woods.find(x=>x.id==='natur').price,2850);
  assert.equal(p.published.config.woods.find(x=>x.id==='radial').price,6100);
- assert.equal(p.published.config.finishes.find(x=>x.id==='premium').price,34500);
+ assert.equal(p.published.config.finishes.find(x=>x.id==='premium').price,28500);
+ assert.equal(p.published.config.finishes.find(x=>x.id==='royalmatt').price,37000);
  assert.equal(p.published.config.items.find(x=>x.id==='primer').price,23000);
  assert.equal(p.published.config.items.find(x=>x.id==='primer').smallPackPrice,5300);
  assert.ok(st.lastError);

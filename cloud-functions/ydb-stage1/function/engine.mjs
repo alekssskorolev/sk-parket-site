@@ -38,8 +38,8 @@ function defaultPresets(c){
  const glue=pickItem('glue'),putty=pickItem('putty');
  return [
   {id:'econom',name:'Эконом',note:'Базовый комплект для спокойного бюджета',active:true,isDefault:false,wood:pick('woods','rustic'),finish:pick('finishes','eco'),pattern:pick('patterns','straight'),foundation:pick('foundations','plywood'),...(glue?{glue}:{}),...(putty?{putty}:{})},
-  {id:'standard',name:'Стандарт',note:'Оптимальный баланс цены и износостойкости',active:true,isDefault:true,wood:pick('woods','natur'),finish:pick('finishes','eco'),pattern:pick('patterns','herringbone'),foundation:pick('foundations','plywood'),...(glue?{glue}:{}),...(putty?{putty}:{})},
-  {id:'premium',name:'Премиум',note:'Отборный паркет и 2-компонентный лак',active:true,isDefault:false,wood:pick('woods','radial'),finish:pick('finishes','premium'),pattern:pick('patterns','herringbone'),foundation:pick('foundations','plywood'),...(glue?{glue}:{}),...(putty?{putty}:{})}
+  {id:'standard',name:'Стандарт',note:'Оптимальный баланс цены и износостойкости',active:true,isDefault:true,wood:pick('woods','natur'),finish:pick('finishes','premium'),pattern:pick('patterns','herringbone'),foundation:pick('foundations','plywood'),...(glue?{glue}:{}),...(putty?{putty}:{})},
+  {id:'premium',name:'Премиум',note:'Отборный паркет и 2-компонентный лак',active:true,isDefault:false,wood:pick('woods','radial'),finish:pick('finishes','royalmatt'),pattern:pick('patterns','herringbone'),foundation:pick('foundations','plywood'),...(glue?{glue}:{}),...(putty?{putty}:{})}
  ];
 }
 function fillPresetMaterials(c){
@@ -54,7 +54,7 @@ function fillPresetMaterials(c){
 export function normalizeConfig(raw){
  if(!raw||typeof raw!=='object')return raw;
  const c=structuredClone(raw);
- if(c.calcModelVersion>=3){
+ if(c.calcModelVersion>=4){
   if(!Array.isArray(c.presets))c.presets=defaultPresets(c);
   else fillPresetMaterials(c);
   return c;
@@ -85,37 +85,79 @@ export function normalizeConfig(raw){
   if(!c.foundations.some(x=>x.id==='foundation-unknown')){
    c.foundations.push({id:'foundation-unknown',name:'Не знаю',active:true,note:'Подберём подходящий способ устройства основания после осмотра пола. Стоимость основания рассчитаем отдельно.',individual:true,recipe:[]});
   }
-  if(!Array.isArray(c.presets))c.presets=defaultPresets(c);
+ }
+ if(!(c.calcModelVersion>=3)){
+  if(Array.isArray(c.woods)){
+   for(const w of c.woods){
+    if(['rustic','natur','radial'].includes(w.id))w.spec='420 × 70 × 15 мм';
+   }
+  }
+  if(Array.isArray(c.items)){
+   const putty=c.items.find(x=>x.id==='putty');
+   if(putty&&putty.smallPackSize==null&&putty.smallPackPrice==null&&(putty.packSize||5)>1){
+    if(!putty.packSize)putty.packSize=5;
+    if(!putty.packUnit)putty.packUnit='л';
+    putty.smallPackSize=1;
+    putty.smallPackPrice=3250;
+   }
+   const primer=c.items.find(x=>x.id==='primer');
+   if(primer&&!primer.packSize&&primer.consumption===1&&primer.price===270){
+    primer.unit='pack';
+    primer.packSize=5.5;
+    primer.packUnit='кг';
+    primer.consumption=0.02;
+    primer.price=22650;
+    primer.smallPackSize=1.1;
+    primer.smallPackPrice=5250;
+    primer.spec='5,5 кг · расход 0,11 кг/м²';
+   }
+  }
+ }
+ if(!Array.isArray(c.items))c.items=[];
+ if(!c.items.some(x=>x.id==='level-mix')){
+  c.items.push({id:'level-mix',name:'Самовыравнивающаяся смесь',price:150,kind:'material',unit:'m2',consumption:1,group:'chem',owner:'none',spec:'',waste:0,active:true,note:'Конечная стоимость зависит от перепада высот стяжки'});
+ }
+ if(!c.items.some(x=>x.id==='level-prime-work')){
+  c.items.push({id:'level-prime-work',name:'Грунтование стяжки',price:20,kind:'work',unit:'m2',consumption:1,group:'work',owner:'none',spec:'Перед выравниванием стяжки',waste:0,active:true,note:''});
+ }
+ const activeIdsV4=new Set(c.items.filter(x=>x.active).map(x=>x.id));
+ const screedIds=new Set(['screed-level','level-prime-work','level-mix']);
+ if(Array.isArray(c.bases)){
+  for(const b of c.bases){
+   if(!Array.isArray(b.recipe))b.recipe=[];
+   if(b.id==='screed'){
+    const rest=b.recipe.filter(id=>!screedIds.has(id));
+    b.recipe=[...['level-prime-work','screed-level','level-mix'].filter(id=>activeIdsV4.has(id)),...rest];
+   }else if(['flat-screed','ready','old','unknown'].includes(b.id)){
+    b.recipe=b.recipe.filter(id=>!screedIds.has(id));
+   }
+  }
+ }
+ if(Array.isArray(c.finishes)){
+  const eco=c.finishes.find(x=>x.id==='eco');
+  if(eco&&eco.name==='Berger Eco Gold · 1-компонентный')eco.name='Berger Aqua-Seal SmartHome · 1-компонентный';
+  const prem=c.finishes.find(x=>x.id==='premium');
+  if(prem&&prem.name==='Berger · 2-компонентный')prem.name='Berger Aqua-Seal CeramicStar · 2-компонентный';
+  if(prem&&prem.spec==='3 слоя; модель уточняется')prem.spec='3 слоя';
+  if(!c.finishes.some(x=>x.id==='royalmatt')){
+   c.finishes.push({id:'royalmatt',name:'Berger Aqua-Seal 2KPU RoyalMat · 2-компонентный',active:true,note:'',spec:'3 слоя · ультраматовый',price:36400,packSize:5.5,coverage:17.6});
+  }
+ }
+ if(c.defaults&&c.defaults.finishes==='eco'&&c.finishes?.some(x=>x.id==='premium'&&x.active))c.defaults.finishes='premium';
+ if(!Array.isArray(c.presets)){
+  c.presets=defaultPresets(c);
  }else{
-  if(!Array.isArray(c.presets))c.presets=defaultPresets(c);
-  else fillPresetMaterials(c);
+  fillPresetMaterials(c);
+  const std=c.presets.find(p=>p?.id==='standard');
+  if(std&&std.finish==='eco'&&c.finishes?.some(x=>x.id==='premium'&&x.active))std.finish='premium';
+  const prm=c.presets.find(p=>p?.id==='premium');
+  if(prm&&prm.finish==='premium'&&c.finishes?.some(x=>x.id==='royalmatt'&&x.active))prm.finish='royalmatt';
  }
  if(Array.isArray(c.woods)){
-  for(const w of c.woods){
-   if(['rustic','natur','radial'].includes(w.id))w.spec='420 × 70 × 15 мм';
-  }
+  const ni=c.woods.findIndex(w=>w.id==='natur'),ri=c.woods.findIndex(w=>w.id==='rustic');
+  if(ni>=0&&ri>=0&&ni<ri){const t=c.woods[ni];c.woods[ni]=c.woods[ri];c.woods[ri]=t;}
  }
- if(Array.isArray(c.items)){
-  const putty=c.items.find(x=>x.id==='putty');
-  if(putty&&putty.smallPackSize==null&&putty.smallPackPrice==null&&(putty.packSize||5)>1){
-   if(!putty.packSize)putty.packSize=5;
-   if(!putty.packUnit)putty.packUnit='л';
-   putty.smallPackSize=1;
-   putty.smallPackPrice=3250;
-  }
-  const primer=c.items.find(x=>x.id==='primer');
-  if(primer&&!primer.packSize&&primer.consumption===1&&primer.price===270){
-   primer.unit='pack';
-   primer.packSize=5.5;
-   primer.packUnit='кг';
-   primer.consumption=0.02;
-   primer.price=22650;
-   primer.smallPackSize=1.1;
-   primer.smallPackPrice=5250;
-   primer.spec='5,5 кг · расход 0,11 кг/м²';
-  }
- }
- c.calcModelVersion=3;
+ c.calcModelVersion=4;
  return c;
 }
 export function validateConfig(c) {
@@ -186,6 +228,7 @@ export function validateConfig(c) {
  return c;
 }
 const PRIMER_IDS=new Set(['primer','prime-work']);
+const SCREED_LEVEL_IDS=new Set(['screed-level','level-prime-work','level-mix']);
 const EXISTING_EXCLUDED_IDS=new Set(['ply-sheet','ply-mount','ply-glue','primer','prime-work']);
 const FOUNDATION_UNKNOWN_EXCLUDED_IDS=new Set(['ply-sheet','ply-mount','ply-glue','ply-sand','primer','prime-work']);
 const EMPTY_SET=new Set();
@@ -214,7 +257,7 @@ export function calculate(rawConfig,s) {
  add(wood.name,wood.spec+' · '+woodArea+' м² · запас '+pattern.waste+'%'+(wood.note?' · '+wood.note:''),wood.price,woodArea,'material','wood',!!s.ownParquet,pattern.individual&&!s.ownParquet);
  const seen=new Set();
  const addItem=id=>{
-  if(seen.has(id)||excludedIds.has(id))return;seen.add(id);
+  if(seen.has(id)||excludedIds.has(id)||(base.id!=='screed'&&SCREED_LEVEL_IDS.has(id)))return;seen.add(id);
   const x=c.items.find(x=>x.id===id&&x.active);if(!x)throw new InputError('Некорректный состав');
   const group=estimateGroup(x);
   if(isChemical(x,'items')&&x.pricingMode==='area'){const m=materialData(x,'items'),quantity=area*(1+x.waste/100);add(x.name,area+' м² · расход '+q(m.usage)+' '+m.packUnit+'/м²'+(x.waste?' · запас '+x.waste+'%':'')+' · '+x.spec,x.areaPrice,quantity,x.kind,group,!!s.ownSupplies&&x.owner==='chem',false,'м²');return}

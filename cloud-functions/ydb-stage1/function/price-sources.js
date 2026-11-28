@@ -96,6 +96,21 @@ const SOURCES=Object.freeze([
   unitLabel:'5,5 л'
  }),
  Object.freeze({
+  id:'finishes/royalmatt',
+  collection:'finishes',
+  itemId:'royalmatt',
+  label:'Лак Berger 2KPU RoyalMat',
+  store:'parquetsale',
+  storeName:'parquetsale.ru',
+  url:'https://www.parquetsale.ru/parketnya-himiya/laki/lak-parket/2-kh-komponentnyj-poliuretanovyj-lak-berger-aqua-seal-2kpu-royalmatt',
+  h1Re:/Berger\s+Aqua-Seal\s+2KPU\s+(?:RoyalMat|NaturalWhite)/iu,
+  packSize:5.5,
+  packUnit:'л',
+  min:1000,
+  max:100000,
+  unitLabel:'5,5 л'
+ }),
+ Object.freeze({
   id:'items/putty',
   collection:'items',
   itemId:'putty',

@@ -20,8 +20,9 @@ const {SOURCES}=require(fn+'/price-sources');
   'woods/natur':{ok:true,price:2850},
   'woods/radial':{ok:true,price:6100},
   'items/glue':{ok:true,price:10800},
-  'finishes/eco':{ok:true,price:22000},
-  'finishes/premium':{ok:true,price:34500},
+  'finishes/eco':{ok:true,price:15400},
+  'finishes/premium':{ok:true,price:28500},
+  'finishes/royalmatt':{ok:true,price:37000},
   'items/putty':{ok:true,price:14400,smallPrice:3250},
   'items/primer':{ok:true,price:22650,smallPrice:5250}
  };
@@ -45,8 +46,8 @@ const {SOURCES}=require(fn+'/price-sources');
  });
  const page=await context.newPage();await page.goto('https://admin.example/admin');await page.waitForSelector('#lead-grid');
  const nav=await page.locator('#navigation button').allTextContents();
- assert.deepEqual(nav.slice(1,12),['Паркет','Фанера и расходники','Клей','Грунтовка','Шпаклёвка','Лак','Работы','Укладка паркета','Пресеты','Что сейчас на полу','Основание под паркет']);
- for(const [section,ids]of [['glues',['glue','ply-glue']],['putties',['putty']],['primers',['primer']],['work',seed.items.filter(x=>x.kind==='work').map(x=>x.id)],['items',['ply-sheet','hardware','abrasives']]]){
+ assert.deepEqual(nav.slice(1,13),['Обновление цен','Паркет','Фанера и расходники','Клей','Грунтовка','Шпаклёвка','Лак','Работы','Укладка паркета','Пресеты','Что сейчас на полу','Основание под паркет']);
+ for(const [section,ids]of [['glues',['glue','ply-glue']],['putties',['putty']],['primers',['primer']],['work',seed.items.filter(x=>x.kind==='work').map(x=>x.id)],['items',['ply-sheet','hardware','abrasives','level-mix']]]){
   await page.locator('[data-section='+section+']').click();const actual=await page.locator('#content tbody td:first-child strong').allTextContents();assert.deepEqual(actual,seed.items.filter(x=>ids.includes(x.id)).map(x=>x.name));
  }
  await page.locator('[data-section=glues]').click();await page.screenshot({path:(process.env.PRICE_SYNC_EVIDENCE_DIR||'/tmp')+'/sk-admin-glues-desktop.png'});
@@ -59,8 +60,7 @@ const {SOURCES}=require(fn+'/price-sources');
  await page.locator('[data-section=work]').click();assert.equal(await page.getByRole('button',{name:'+ Добавить работу',exact:true}).count(),0);assert.equal(await page.locator('#content tbody button').filter({hasText:'Копия'}).first().isDisabled(),true);
  await page.locator('[data-section=primers]').click();await page.getByRole('button',{name:'+ Добавить материал',exact:true}).click();await page.getByLabel('Название на сайте',{exact:true}).fill('Новый тестовый состав');await page.locator('#editor-form button[type=submit]').click();await page.locator('#save-draft').click();await page.waitForTimeout(100);
  assert.equal(p.draft.items.find(x=>x.name==='Новый тестовый состав').adminCategory,'primers');
- await page.locator('[data-section=settings]').click();
- await page.getByRole('button',{name:'Обновление цен',exact:true}).click();
+ await page.locator('[data-section=price-sync]').click();
  await page.getByRole('button',{name:'Проверить цены в магазинах',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#content').textContent.includes('10\u00a0800'));
  assert.equal(fetches,1);assert.equal(p.published.version,1);assert.equal(p.published.config.items.find(x=>x.id==='glue').price,10000);
@@ -77,8 +77,7 @@ const {SOURCES}=require(fn+'/price-sources');
  assert.equal(p.priceSync.enabled,false);assert.equal(p.draft.items.find(x=>x.id==='glue').price,11200);assert.equal(p.published.config.items.find(x=>x.id==='glue').price,10800);
  await page.locator('#preview').click();await page.locator('#publish-confirm').check();await page.locator('#publish').click();await page.waitForTimeout(100);
  assert.equal(p.published.config.items.find(x=>x.id==='glue').price,11200);
- await page.locator('[data-section=settings]').click();
- await page.getByRole('button',{name:'Обновление цен',exact:true}).click();
+ await page.locator('[data-section=price-sync]').click();
  await page.getByRole('checkbox',{name:'Автоматически обновлять цены в калькуляторе'}).check();
  await page.getByRole('button',{name:'Проверить и обновить все сейчас',exact:true}).waitFor();
  await page.locator('[data-section=glues]').click();
@@ -88,8 +87,7 @@ const {SOURCES}=require(fn+'/price-sources');
  await page.locator('#editor-form button[type=submit]').click();await page.locator('#save-draft').click();await page.waitForTimeout(100);
  assert.equal(p.priceSync.enabled,false,'ordinary material edit must pause sync');
  await page.setViewportSize({width:390,height:1000});
- await page.locator('[data-section=settings]').click();
- await page.getByRole('button',{name:'Обновление цен',exact:true}).click();
+ await page.locator('[data-section=price-sync]').click();
  await page.getByRole('button',{name:'Проверить цены в магазинах',exact:true}).waitFor();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.screenshot({path:(process.env.PRICE_SYNC_EVIDENCE_DIR||'/tmp')+'/sk-price-sync-manual-mobile.png'});

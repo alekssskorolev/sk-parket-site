@@ -1,6 +1,6 @@
 import {exportLead,exportLeadCsv} from '/lead-export.js';
 import {validateConfig,calculate,normalizeConfig,isChemical,materialData,updateMaterialRate,calculationExclusions,estimateGroup} from '/engine.js';
-const $=id=>document.getElementById(id), clone=x=>structuredClone(x),fmt=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽',range=r=>r.map(fmt).join(' — ');
+const $=id=>document.getElementById(id), clone=x=>structuredClone(x),fmt=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2})+' ₽',range=r=>Math.round(r[0])===Math.round(r[1])?'≈ '+fmt(r[0]):r.map(fmt).join(' — ');
 const labels={leads:'Заявки',woods:'Паркет',finishes:'Лак',bases:'Что сейчас на полу',foundations:'Основание под паркет',patterns:'Укладка паркета',items:'Работы и расходники',presets:'Пресеты',rules:'Правила расчёта',history:'История цен'};
 function itemSection(item){if(item.kind==='work')return 'work';if(['glues','putties','primers','items'].includes(item.adminCategory))return item.adminCategory;const name=String(item.name||'');if(/кле[йя]|\bglue\b/iu.test(name)||['glue','ply-glue'].includes(item.id))return 'glues';if(/шпакл|шпатл|\bputty\b/iu.test(name)||item.id==='putty')return 'putties';if(/грунт|\bprimer\b/iu.test(name)||item.id==='primer')return 'primers';return 'items'}
 let csrf='',state=null,c=null,dirty=false,section='leads',editing=null,leadPage=null;
@@ -8,8 +8,8 @@ const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefine
 let toastTimer;function toast(message,error=false){$('toast').textContent=message;$('toast').className=error?'error':'';$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,7000)}
 async function api(url,method='GET',data){const r=await fetch(url,{method,headers:{...(data?{'Content-Type':'application/json'}:{}),...(csrf?{'X-CSRF-Token':csrf}:{})},body:data?JSON.stringify(data):undefined});const b=await r.json();if(!r.ok){if(r.status===401&&url!=='/api/login'){$('login').hidden=false;$('app').hidden=true;csrf='';$('password').value=''}throw Error(b.error||'Ошибка соединения')}return b}
 function guarded(fn){return async(...args)=>{try{await fn(...args)}catch(e){toast(e.message,true)}}}
-function mark(){dirty=true;$('dirty').textContent='Есть изменения';$('dirty').classList.add('changed');$('save-status').textContent='Изменения ещё не сохранены. Сайт пока не меняется.'}
-function accept(s){state=s;c=clone(normalizeConfig(s.draft));dirty=false;$('dirty').textContent='Черновик сохранён';$('dirty').classList.remove('changed');$('save-status').textContent='Сохранено в черновике. Для сайта нажмите «Опубликовать изменения».';render()}
+function mark(){dirty=true;$('dirty').textContent='Есть изменения';$('dirty').classList.remove('published');$('dirty').classList.add('changed');$('save-status').textContent='Изменения ещё не сохранены. Сайт пока не меняется.'}
+function accept(s){state=s;c=clone(normalizeConfig(s.draft));dirty=false;const isPublished=JSON.stringify(s.draft)===JSON.stringify(s.published?.config);$('dirty').textContent=isPublished?'Опубликовано':'Черновик сохранён';$('dirty').classList.remove('changed');$('dirty').classList.toggle('published',isPublished);$('save-status').textContent=isPublished?'Все изменения опубликованы на сайте.':'Сохранено в черновике. Для сайта нажмите «Опубликовать изменения».';render()}
 async function load(){accept(await api('/api/admin/config'))}
 async function save(){validateConfig(c);const s=await api('/api/admin/config','PUT',{config:c,revision:state.revision});accept(s);return s}
 async function start(){await load();$('login').hidden=true;$('app').hidden=false;await refreshCount()}
