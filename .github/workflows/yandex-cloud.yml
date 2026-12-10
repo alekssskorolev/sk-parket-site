@@ -94,7 +94,7 @@ jobs:
             TEST_WRITES_ENABLED=false
             LEADS_ENABLED=true
             PRIVACY_OPERATOR_CONFIRMED=yes
-            CONSENT_VERSION=skparket-pd-v3
+            CONSENT_VERSION=skparket-pd-v4
             EMAIL_ENABLED=true
             EMAIL_TO=korolev89@mail.ru
             SMTP_USER=korolev89@mail.ru
@@ -140,7 +140,7 @@ jobs:
             const configResponse = await stableFetch(base + '/api/config', {headers: {Origin: 'https://alekssskorolev.github.io'}, signal: AbortSignal.timeout(45000)});
             if (!configResponse.ok) throw new Error('Public config unavailable');
             const config = await configResponse.json();
-            if (config.leadsEnabled !== true || config.consentVersion !== 'skparket-pd-v3' || config.photosEnabled !== false) throw new Error('Intake configuration is incorrect');
+            if (config.leadsEnabled !== true || config.consentVersion !== 'skparket-pd-v4' || config.photosEnabled !== false) throw new Error('Intake configuration is incorrect');
             if (configResponse.headers.get('access-control-allow-origin') !== 'https://alekssskorolev.github.io') throw new Error('Public CORS configuration is incorrect');
             const heroResponse = await stableFetch(base + '/api/gallery?view=hero');
             const hero = await heroResponse.json();

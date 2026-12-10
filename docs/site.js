@@ -250,3 +250,4 @@ $('contact-form').addEventListener('submit',async e=>{
  finally{submitting=false;b.disabled=!publicState?.leadsEnabled;for(const id of ['client-name','phone','comment','consent'])$(id).disabled=!publicState?.leadsEnabled}
 });
 refreshConfig();setInterval(()=>{if(document.visibilityState==='visible')refreshConfig()},60000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshConfig()});
+(()=>{const box=$('cookie-notice'),btn=$('cookie-ok'),key='skparket_cookie_notice_ok';if(!box||!btn)return;let seen=false;try{seen=localStorage.getItem(key)==='1'}catch{}if(!seen)box.hidden=false;btn.addEventListener('click',()=>{box.hidden=true;try{localStorage.setItem(key,'1')}catch{}})})();
