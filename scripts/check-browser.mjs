@@ -60,8 +60,8 @@ try{
  assert.equal(await page.locator('a[href="tel:+79117982306"]').count()>0,true);
  assert.equal(await page.locator('a[href="mailto:skparket@bk.ru"]').count()>0,true);
  assert.equal(await page.locator('#consent').isChecked(),false);
- assert.equal(await page.locator('.check a').count(),1);
- assert.equal(await page.locator('.form-privacy a').count(),1);
+ assert.equal(await page.locator('.check a').count(),2);
+ assert.equal(await page.locator('.form-privacy').count(),0);
  assert.equal(await page.locator('#cookie-notice').isVisible(),true);
  await page.locator('#cookie-ok').click();
  assert.equal(await page.locator('#cookie-notice').isVisible(),false);

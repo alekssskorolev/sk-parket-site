@@ -539,7 +539,9 @@ html{--section-shade:#e8e5dd}
 .preset-btn[aria-pressed="true"]{background:#76523a;border-color:#76523a;color:#fff}
 .preset-btn:focus-visible{outline:3px solid #175f98;outline-offset:2px}
 @media(max-width:359px){.preset-grid{gap:6px}.preset-btn{padding:10px 4px;font-size:14px}}
-.form-privacy{margin-top:8px}
+@media(min-width:1000px){
+.contact-grid{grid-template-columns:1fr 1fr;gap:32px;align-items:start}
+}
 @media(min-width:900px){
 footer .footer-grid{grid-template-columns:minmax(0,1fr) minmax(260px,1.4fr) minmax(0,1fr)}
 footer .footer-operator{flex-wrap:wrap;white-space:normal;row-gap:2px;column-gap:8px;font-size:13px;line-height:1.45}
