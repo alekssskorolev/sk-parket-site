@@ -2,7 +2,7 @@ const {test}=require('node:test');const assert=require('node:assert/strict');con
 const ORIGIN='https://alekssskorolev.github.io',ID='ee25f43f-5549-4170-8851-9b1ec2bd45b2';
 const valid=()=>({requestId:ID,name:'Тестовая заявка',phone:'70000000000',comment:'Вымышленные данные для проверки',consent:true,consentVersion:'fixture-v1',photos:[]});
 const ev=(b=valid(),extra={})=>({httpMethod:'POST',path:'/api/leads',headers:{Origin:ORIGIN,'Content-Type':'application/json'},body:JSON.stringify(b),requestContext:{identity:{sourceIp:'192.0.2.7'}},...extra});
-async function fixture(env={}){let version=1;const orders=[],requests=new Map();const engine=await import('../function/engine.mjs');const storage={current:async()=>({version,config:seed}),lookupRequest:async id=>requests.get(id),limit:async()=>true,insertLeadOnce:async(order,id,fingerprint,expires)=>{if(requests.has(id))return {id:requests.get(id).id,created:false};orders.push(order);requests.set(id,{id:order.id,fingerprint,expires});return {id:order.id,created:true}}};const h=createPublicHandler({storage,env:{LEADS_ENABLED:'true',PRIVACY_OPERATOR_CONFIRMED:'yes',CONSENT_VERSION:'fixture-v1',ADMIN_ORIGIN:'https://admin.example.test',...env},calculate:engine.calculate,normalizeConfig:engine.normalizeConfig,now:()=>new Date('2026-01-01'),makeId:()=> 'fake-order'});return {h,orders,storage,changeVersion:()=>version++}}
+async function fixture(env={},gallery){let version=1;const orders=[],requests=new Map();const engine=await import('../function/engine.mjs');const storage={current:async()=>({version,config:seed}),lookupRequest:async id=>requests.get(id),limit:async()=>true,insertLeadOnce:async(order,id,fingerprint,expires)=>{if(requests.has(id))return {id:requests.get(id).id,created:false};orders.push(order);requests.set(id,{id:order.id,fingerprint,expires});return {id:order.id,created:true}}};const h=createPublicHandler({storage,gallery,env:{LEADS_ENABLED:'true',PRIVACY_OPERATOR_CONFIRMED:'yes',CONSENT_VERSION:'fixture-v1',ADMIN_ORIGIN:'https://admin.example.test',...env},calculate:engine.calculate,normalizeConfig:engine.normalizeConfig,now:()=>new Date('2026-01-01'),makeId:()=> 'fake-order'});return {h,orders,storage,changeVersion:()=>version++}}
 const data=r=>JSON.parse(r.body);
 for(const origin of [ORIGIN,'https://skparket.ru','https://admin.example.test'])test('public API supports configured site origin '+origin,async()=>{
  const f=await fixture();
@@ -65,4 +65,28 @@ test('selection accepts optional glue, putty, and preset fields and rejects malf
  assert.equal(f.orders[0].estimate.selection.preset,'standard');
  const bad=await f.h(ev({...valid(),requestId:'11111111-1111-4111-8111-111111111111',selection:{...selection(),glue:'BAD!'},version:1}));
  assert.equal(bad.statusCode,422);
+});
+test('selected works use the published snapshot, survive retries and participate in deduplication',async()=>{
+ const works=[{n:174,id:ID,title:'Дуб'}];let calls=0;
+ const {orders,h}=await fixture({},{selected:async numbers=>{
+  calls++;if(calls>1)throw Object.assign(Error('Hidden'),{status:422});
+  assert.deepEqual(numbers,[174]);return works;
+ }});
+ const submit=workNumbers=>h(ev({...valid(),workNumbers,works:[{title:'Injected'}]}));
+ for(const bad of [null,1,'1',[0],[-1],[1000000],[1.5],['1'],[1,1],Array.from({length:51},(_,i)=>i+1)])assert.equal((await submit(bad)).statusCode,422);
+ assert.equal(calls,0);
+ assert.equal((await submit([174])).statusCode,201);
+ assert.deepEqual(orders[0].works,works);assert.equal(orders[0].estimate,null);
+ assert.equal((await submit([174])).statusCode,200);assert.equal(calls,1);
+ assert.equal((await submit([175])).statusCode,409);
+ assert.equal((await h(ev({...valid(),requestId:'ee25f43f-5549-4170-8851-9b1ec2bd45b3',workNumbers:[175]}))).statusCode,422);
+ assert.equal(orders.length,1);
+});
+
+test('a replaced picture must not silently substitute the selected image',async()=>{
+ const {orders,h}=await fixture({},{selected:async()=>[{id:ID,n:174,title:'New'}]});
+ const body={...valid(),workNumbers:[174]};
+ assert.equal((await h(ev({...body,workIds:['11111111-1111-4111-8111-111111111111']}))).statusCode,422);
+ assert.equal(orders.length,0);
+ assert.equal((await h(ev({...body,workIds:[ID]}))).statusCode,201);
 });

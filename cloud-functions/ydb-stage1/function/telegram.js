@@ -18,7 +18,7 @@ function createTelegram({storage,env=process.env,fetchImpl=telegramFetch,now=()=
   return b.result;
  }
  async function status(){const s=await storage.telegramSettings();return {transport:'https-ipv4-v1',proxyConfigured:!!(env.HTTPS_PROXY||env.https_proxy),ready:ready(),connected:!!s?.chatId,bot:'skparket_bot',pending:(await storage.telegramPending()).length,pairing:!!(s?.pairHash&&s.pairExpires>now())}}
- async function send(chatId,test=false){return call('sendMessage',{chat_id:chatId,text:test?'SK Паркет: проверка уведомлений. Новая заявка не создавалась.':'Новая заявка на сайте SK Паркет. Откройте защищённую админку, чтобы посмотреть обращение.',protect_content:true,reply_markup:{inline_keyboard:[[{text:'Открыть заявки',url:env.ADMIN_ORIGIN+'/admin'}]]}})}
+ async function send(chatId,test=false,numbers){return call('sendMessage',{chat_id:chatId,text:test?'SK Паркет: проверка уведомлений. Новая заявка не создавалась.':notificationText(numbers),protect_content:true,reply_markup:{inline_keyboard:[[{text:'Открыть заявки',url:env.ADMIN_ORIGIN+'/admin'}]]}})}
  async function action(action){
   if(action==='diagnose'){
    if(!await storage.limit('telegram-diagnose',12,3600000,now()))fail(429,'Повторите проверку соединения позже');
@@ -61,10 +61,14 @@ function createTelegram({storage,env=process.env,fetchImpl=telegramFetch,now=()=
     if(!p||p.expires<=now()||p.next>now()||p.leaseUntil>now())return {result:false};
     return {value:{...p,lease,leaseUntil:now()+60000,attempts:p.attempts+1},result:true};
    });if(!claimed)continue;sent++;
-   try{await send(s.chatId);await storage.telegramJob(job.id,p=>p?.lease===lease?{value:null,result:true}:{result:false})}
+   try{await send(s.chatId,false,job.workNumbers);await storage.telegramJob(job.id,p=>p?.lease===lease?{value:null,result:true}:{result:false})}
    catch(e){await storage.telegramJob(job.id,p=>p?.lease===lease?{value:{...p,leaseUntil:0,next:now()+Math.max(e.retryAfter||0,Math.min(3600,30*2**Math.min(p.attempts,7)))*1000},result:true}:{result:false})}
   }
  }
  return {ready,status,action,flush};
 }
-module.exports={createTelegram,isTimerEvent};
+function notificationText(numbers){
+ const message='Новая заявка на сайте SK Паркет. Откройте защищённую админку, чтобы посмотреть обращение.';
+ return numbers?.length?message+'\n\nВыбранные работы:\n'+numbers.map(n=>'№'+n+' https://skparket.ru/#work-'+n).join('\n'):message;
+}
+module.exports={notificationText,createTelegram,isTimerEvent};

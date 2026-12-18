@@ -1,31 +1,233 @@
-const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n};
+const BASE='/api/admin/gallery', ALL='Все', HIDDEN='Скрытые';
+const categories=['Ёлка','Разбежка','Шашка','Плетёнка','Геометрия','Художественный паркет','Розетки','Фризы и детали'];
+const uploads=()=>import('/gallery-admin.js?module=portfolio');
+function node(tag,text,cls){
+ const el=document.createElement(tag);
+ if(text!==undefined)el.textContent=text;
+ if(cls)el.className=cls;
+ return el;
+}
+function button(text,fn,cls='quiet'){
+ const b=node('button',text,cls);
+ b.type='button';
+ b.onclick=fn;
+ return b;
+}
+
+function pickArchive(){
+ return new Promise((resolve,reject)=>{
+  const input=document.createElement('input');
+  input.type='file';input.multiple=true;input.webkitdirectory=true;
+  input.oncancel=()=>reject(Error('Импорт отменён'));
+  input.onchange=()=>resolve([...input.files]);
+  input.click();
+ });
+}
 export function createGalleryAdmin({api,toast}){
- let state=null,items=[],dirty=false,busy=false,root=null,mobile=matchMedia('(max-width:650px)').matches,active='carousel';
- const isGrid=x=>x.placement==='grid'||x.mode==='single';
- const normalize=rows=>structuredClone(rows).map(x=>({...x,placement:isGrid(x)?'grid':'carousel',mode:isGrid(x)?'single':'pair'}));
- const changed=()=>{dirty=true;status()};
- function status(){if(!root?.isConnected||!root.querySelector('[data-status]'))return;root.querySelector('[data-status]').textContent=busy?'Загрузка…':dirty?'Есть несохранённые изменения. Сайт пока не меняется.':'Черновик сохранён. На сайте появится только после публикации.';root.querySelectorAll('[data-action]').forEach(b=>b.disabled=busy||b.dataset.edge==='yes');root.querySelectorAll('input,select,textarea').forEach(i=>i.disabled=busy||(i.type==='file'&&!state?.ready));root.querySelector('[data-action="publish"]').disabled=busy||dirty||!state?.ready}
- async function run(fn){if(busy)return;busy=true;status();try{await fn()}catch(e){toast(e.message,true)}finally{busy=false;status()}}
- function button(text,fn,action='edit'){const b=node('button',text,'quiet');b.type='button';b.dataset.action=action;b.onclick=()=>run(fn);return b}
- async function compress(file){if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>30000000)throw Error('Добавьте JPEG, PNG или WebP размером до 30 МБ.');let image;try{image=await createImageBitmap(file)}catch{throw Error('Не удалось прочитать фотографию.')}
-  try{if(image.width*image.height>60000000)throw Error('Слишком большое разрешение. Добавьте уменьшенную копию.');const scale=Math.min(1,1800/Math.max(image.width,image.height)),canvas=node('canvas');canvas.width=Math.round(image.width*scale);canvas.height=Math.round(image.height*scale);const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);for(const q of [.88,.75,.6,.45]){const data=canvas.toDataURL('image/jpeg',q).split(',')[1];if(data.length<=1750000)return data}throw Error('Фото слишком большое. Добавьте уменьшенную копию.')}finally{image.close()}}
- function fresh(placement){if(items.length>=50)throw Error('Можно добавить до 50 карточек.');const x={id:crypto.randomUUID(),title:'',description:'',kind:'project',visible:true,mode:placement==='grid'?'single':'pair',placement,before:null,after:null};items.push(x);return x}
- function draw(){if(!root?.isConnected||!state)return;root.replaceChildren();const top=node('div',undefined,'gallery-toolbar');top.append(button('Сохранить черновик',async()=>{state=await api('/api/admin/gallery','PUT',{revision:state.revision,items});items=normalize(state.draft);dirty=false;draw();toast('Черновик фотографий сохранён')},'save'),button('Опубликовать галерею',async()=>{if(dirty)throw Error('Сначала сохраните черновик.');if(!confirm('Опубликовать карусель и плитку на сайте? Это заменит предыдущую опубликованную версию.'))return;state=await api('/api/admin/gallery/publish','POST',{revision:state.revision});items=normalize(state.draft);draw();toast('Галерея опубликована')},'publish'));
-  const s=node('p',undefined,'muted');s.dataset.status='';root.append(top,s,node('p',state.published?'Последняя публикация: '+new Date(state.published.updated).toLocaleString('ru-RU'):'На сайте галерея ещё не публиковалась.','muted'));
-  if(!state.ready)root.append(node('p','Хранилище пока не настроено. Загрузка временно недоступна.','error'));
-  const tabs=node('div',undefined,'gallery-section-tabs');tabs.setAttribute('aria-label','Разделы фотографий');for(const [key,label]of [['carousel','Карусель — до и после'],['grid','Плитка работ']]){const count=items.filter(x=>(isGrid(x)?'grid':'carousel')===key).length,b=button(label+' ('+count+')',()=>{active=key;draw()});b.setAttribute('aria-pressed',String(active===key));b.dataset.section=key;tabs.append(b)}root.append(tabs);
-  const grid=active==='grid',heading=node('div',undefined,'gallery-section-heading');heading.append(node('h2',grid?'Плитка работ':'Карусель — до и после'));root.append(heading,node('p',grid?'Одиночные фотографии готовых работ. На сайте появятся плотной плиткой сразу под каруселью. По нажатию фотография открывается крупно.':'В карусели используются только пары фотографий: отдельно «До» и отдельно «После».','muted'));
-  const tools=node('div',undefined,'gallery-toolbar');tools.append(button(grid?'+ Добавить работу':'+ Добавить пару',()=>{fresh(active);changed();draw()}));if(!grid)tools.append(button(mobile?'Предпросмотр пары: телефон':'Предпросмотр пары: компьютер',()=>{mobile=!mobile;draw()}));
-  if(grid){const label=node('label','Добавить несколько фотографий', 'gallery-batch-upload'),input=node('input');input.type='file';input.multiple=true;input.accept='image/jpeg,image/png,image/webp';input.dataset.batch='';input.onchange=()=>{const files=[...input.files];if(!files.length)return;run(async()=>{if(items.length+files.length>50)throw Error('В галерее может быть до 50 карточек.');for(const file of files){const data=await compress(file),m=await api('/api/admin/gallery/media','POST',{data}),x=fresh('grid');x.title=file.name.replace(/\.[^.]+$/,'').slice(0,100);x.after=m.id;changed();draw()}toast('Фотографии добавлены в черновик. Проверьте названия и опубликуйте галерею.');input.value=''})};label.append(input);tools.append(label)}root.append(tools);
-  const positions=items.map((x,i)=>(isGrid(x)?'grid':'carousel')===active?i:-1).filter(i=>i>=0);
-  if(!positions.length)root.append(node('div',grid?'Плитка пока пустая. Добавьте работы по одной или выберите сразу несколько фотографий.':'Добавьте первую пару «До / После».','gallery-empty'));
-  positions.forEach((index,position)=>{const item=items[index],card=node('article',undefined,'gallery-edit-card');card.dataset.placement=active;card.append(node('h3',(grid?'Работа ':'Пара ')+(position+1)));
-   const fields=node('div',undefined,'gallery-fields');for(const [key,label,max]of [['title','Название',100],['description','Описание',600]]){const l=node('label',label),input=node(key==='description'?'textarea':'input');input.maxLength=max;input.value=item[key];input.oninput=()=>{item[key]=input.value;changed()};l.append(input);fields.append(l)}
-   const kindLabel=node('label','Тип изображения'),kind=node('select');kind.setAttribute('aria-label','Тип изображения');for(const [value,text]of [['project','Фотографии выполненной работы'],['visualization','Визуализация варианта укладки']]){const o=node('option',text);o.value=value;kind.append(o)}kind.value=item.kind;kind.onchange=()=>{item.kind=kind.value;changed()};kindLabel.append(kind);fields.append(kindLabel);card.append(fields);
-   const pair=node('div',undefined,'gallery-edit-pair'+(mobile||grid?' is-mobile':''));for(const [side,label]of (grid?[['after','Фотография работы']]:[['before','До'],['after','После']])){const cell=node('div',undefined,'gallery-upload');cell.append(node('strong',label));const frame=node('div',undefined,'gallery-image-frame');if(item[side]){const img=node('img');img.src='/api/admin/gallery/media/'+item[side];img.alt=label;img.loading='lazy';frame.append(img)}else frame.append(node('span','Фотография не выбрана'));cell.append(frame);const l=node('label',grid?'Загрузить фотографию':'Загрузить '+label.toLowerCase()),input=node('input');input.type='file';input.accept='image/jpeg,image/png,image/webp';input.disabled=busy||!state.ready;input.onchange=()=>{const file=input.files[0];if(!file)return;run(async()=>{const data=await compress(file),m=await api('/api/admin/gallery/media','POST',{data});item[side]=m.id;changed();draw()})};l.append(input);cell.append(l,node('small','JPEG, PNG или WebP · до 30 МБ. Метаданные удаляются.'));pair.append(cell)}card.append(pair);
-   const actions=node('div',undefined,'gallery-toolbar'),visible=node('label',undefined,'check'),check=node('input');check.type='checkbox';check.checked=item.visible;check.onchange=()=>{item.visible=check.checked;changed()};visible.append(check,node('span','Показывать на сайте'));actions.append(visible);
-   const up=button('↑ Выше',()=>{const prev=positions[position-1];[items[prev],items[index]]=[items[index],items[prev]];changed();draw()}),down=button('↓ Ниже',()=>{const next=positions[position+1];[items[next],items[index]]=[items[index],items[next]];changed();draw()});up.dataset.edge=position===0?'yes':'no';down.dataset.edge=position===positions.length-1?'yes':'no';actions.append(up,down,button(grid?'Удалить работу':'Удалить пару',()=>{if(!confirm('Удалить карточку из черновика? Сайт изменится только после публикации.'))return;items.splice(index,1);changed();draw()}));card.append(actions);root.append(card);
-  });status();
+ let root,state,items,orders,next,status,active=ALL,dirty=false,busy=false,dragged;
+ function load(data){
+  const p=data.portfolio;
+  items=p.items;
+  orders=p.orders;
+  next=p.next;
+  state=data;
+  dirty=false;
  }
- return {hasChanges:()=>dirty||busy,isBusy:()=>busy,async mount(container){root=container;if(state){draw();return}container.append(node('p','Загружаем галерею…'));await run(async()=>{state=await api('/api/admin/gallery');items=normalize(state.draft);draw()})}};
+ async function run(fn){
+  if(busy)return;
+  busy=true;
+  if(status)status.textContent='Загрузка…';
+  root.inert=true;
+  try{await fn()}catch(e){toast(e.message,true)}
+  finally{busy=false;root.inert=false;draw()}
+ }
+ async function save(){
+  load(await api(BASE,'PUT',{revision:state.revision,portfolio:{items,orders}}));
+  toast('Черновик сохранён');
+ }
+ async function publish(){
+  if(dirty||!confirm('Опубликовать сохранённые примеры работ на сайте?'))return;
+  load(await api(BASE+'/publish','POST',{revision:state.revision,portfolio:true}));
+  toast('Примеры работ опубликованы');
+ }
+ async function archive(){
+  const files=await pickArchive();
+  const {importArchive}=await uploads();
+  load(await importArchive({files,api,onProgress:message=>{status.textContent=message}}));
+  toast('Импорт завершён. Проверьте черновик перед публикацией.');
+ }
+ function assign(item,cats){
+  for(const cat of categories){
+   const list=orders[cat]??=[];
+   if(!cats.includes(cat))orders[cat]=list.filter(n=>n!==item.n);
+   else if(!list.includes(item.n))list.push(item.n);
+  }
+  item.cats=cats;
+ }
+ // Hidden works retain their slots even when visible works are reordered.
+ function move(rows,from,to){
+  if(from===to)return;
+  const sorted=rows.slice();
+  sorted.splice(to,0,sorted.splice(from,1)[0]);
+  let i=0;
+  if(active===ALL)items=items.map(x=>x.hidden?x:sorted[i++]);
+  else{
+   const visible=new Set(rows.map(x=>x.n));
+   orders[active]=orders[active].map(n=>visible.has(n)?sorted[i++].n:n);
+  }
+  dirty=true;
+ }
+ async function uploadUnique(file,current){
+  const {uploadPhoto}=await uploads();
+  const id=await uploadPhoto(file,api);
+  const duplicate=items.find(x=>x!==current&&x.id===id);
+  if(duplicate)throw Error('Это фото уже есть в работе № '+duplicate.n+(duplicate.hidden?' (скрыта)':'')+'.');
+  return id;
+ }
+ function edit(item,rows,index){
+  const dialog=node('dialog',undefined,'port-dialog');
+  dialog.append(node('h2',item?'Работа № '+item.n:'Добавить фотографии'));
+  const title=node('input'),position=node('input'),file=node('input');
+  if(item){
+   const image=node('img');
+   image.src=BASE+'/media/'+item.id+'?size=main';
+   image.alt=item.title;
+   const name=node('label','Название');
+   title.value=item.title;
+   title.maxLength=100;
+   name.append(title);
+   dialog.append(image,name);
+   if(!item.hidden){
+    const place=node('label','На позицию в разделе «'+active+'» (1–'+rows.length+')');
+    Object.assign(position,{type:'number',min:1,max:rows.length,value:index+1,required:true});
+    place.append(position);
+    dialog.append(place);
+   }
+  }
+  const label=node('label',item?'Заменить фото с сохранением номера':'Выберите одно или несколько фото');
+  file.type='file';
+  file.accept='image/jpeg,image/png,image/webp';
+  file.multiple=!item;
+  file.required=!item;
+  file.disabled=!state.ready;
+  label.append(file);
+  const fields=node('fieldset',undefined,'port-cats');
+  fields.append(node('legend','Категории'));
+  const checks=categories.map(cat=>{
+   const l=node('label'),check=node('input');
+   check.type='checkbox';
+   check.checked=item?item.cats.includes(cat):active===cat;
+   check.value=cat;
+   l.append(check,node('span',cat));
+   fields.append(l);
+   return check;
+  });
+  const error=node('p','','error'),actions=node('div',undefined,'dialog-actions');
+  error.setAttribute('role','alert');
+  function apply(){
+   if(!file.reportValidity()||!position.reportValidity())return;
+   const cats=checks.filter(c=>c.checked).map(c=>c.value);
+   if(!cats.length){error.textContent='Выберите хотя бы одну категорию.';return}
+   const files=[...file.files];
+   if(!item&&items.length+files.length>1500){error.textContent='Можно хранить до 1500 работ, включая скрытые.';return}
+   dialog.close();
+   run(async()=>{
+    if(item){
+     if(files.length)item.id=await uploadUnique(files[0],item);
+     if(!item.hidden)move(rows,index,position.valueAsNumber-1);
+     item.title=title.value.replace(/[\x00-\x1f]/g,' ').trim()||'Работа № '+item.n;
+     assign(item,cats);
+     dirty=true;
+     return;
+    }
+    if(active===HIDDEN)active=ALL;
+    for(const [i,f] of files.entries()){
+     status.textContent='Загрузка фото '+(i+1)+' из '+files.length;
+     let id;
+     try{id=await uploadUnique(f)}
+     catch(e){throw Error('Добавлено '+i+' из '+files.length+'. '+f.name+': '+e.message)}
+     const n=next++,x={n,id,title:f.name.replace(/[\x00-\x1f]/g,' ').replace(/\.[^.]+$/,'').trim().slice(0,100)||'Работа № '+n,hidden:false};
+     assign(x,cats);
+     items.push(x);
+     dirty=true;
+    }
+    toast('Добавлено фото: '+files.length+'. Сохраните черновик.');
+   });
+  }
+  actions.append(button('Отмена',()=>dialog.close()),button(item?'Применить':'Добавить',apply,''));
+  dialog.append(label,fields,error,actions);
+  dialog.onclose=()=>dialog.remove();
+  root.append(dialog);
+  dialog.showModal();
+ }
+ function draw(){
+  if(!root.isConnected)return;
+  root.replaceChildren();
+  if(!state){
+   root.append(button('Повторить загрузку',()=>run(async()=>load(await api(BASE)))));
+   return;
+  }
+  dragged=null;
+  const tools=node('div',undefined,'port-tools'),tabs=node('div',undefined,'port-tabs'),grid=node('div',undefined,'port-grid');
+  const add=button('+ Добавить фото',()=>edit()),draft=button('Сохранить черновик',()=>run(save)),live=button('Опубликовать',()=>run(publish),'');
+  add.disabled=!state.ready;
+  draft.disabled=!dirty;
+  live.disabled=dirty||!state.ready||!items.length;
+  status=node('p',dirty?'Есть несохранённые изменения':'Черновик сохранён','muted');
+  status.setAttribute('role','status');
+  tools.append(add);
+  if(!items.length&&!dirty&&state.ready){
+   tools.append(button('Импорт 621 фото',()=>run(archive)));
+   root.append(node('p','Для импорта выберите папку «Фото паркета» с оригиналами и оставьте вкладку открытой. Фото попадут в черновик.','muted'));
+  }
+  tools.append(status,draft,live);
+  root.append(tools);
+  if(!state.ready)root.append(node('p','Хранилище недоступно. Загрузка и публикация отключены.','error'));
+  const byNumber=new Map(items.map(x=>[x.n,x]));
+  let rows;
+  for(const cat of [ALL,...categories,HIDDEN]){
+   const list=cat===ALL||cat===HIDDEN?items:(orders[cat]||[]).map(n=>byNumber.get(n));
+   const subset=list.filter(x=>x&&Boolean(x.hidden)===(cat===HIDDEN));
+   const tab=button(cat+' · '+subset.length,()=>{active=cat;draw()});
+   tab.setAttribute('aria-pressed',String(cat===active));
+   if(cat===active)rows=subset;
+   tabs.append(tab);
+  }
+  root.append(tabs,grid);
+  if(!rows.length)grid.append(node('p',active===HIDDEN?'Скрытых работ нет.':'Здесь пока нет работ.','muted'));
+  rows.forEach((item,index)=>{
+   const card=node('article',undefined,'port-card'),photo=button('',()=>edit(item,rows,index),'port-photo');
+   const img=node('img');
+   img.loading='lazy';
+   img.decoding='async';
+   img.alt='';
+   img.draggable=false;
+   img.src=BASE+'/media/'+item.id+'?size=thumb';
+   photo.append(img,node('strong','№ '+item.n),node('span',(item.hidden?'':(index+1)+'. ')+item.title),node('small',item.cats.join(', ')));
+   photo.title='Изменить работу № '+item.n+' · '+item.cats.join(', ');
+   if(!item.hidden){
+    photo.draggable=true;
+    photo.ondragstart=e=>{dragged=index;e.dataTransfer.setData('text/plain',String(item.n));e.dataTransfer.effectAllowed='move'};
+    photo.ondragend=()=>{dragged=null;grid.querySelector('.port-drop')?.classList.remove('port-drop')};
+    card.ondragover=e=>{if(dragged==null)return;e.preventDefault();card.classList.add('port-drop')};
+    card.ondragleave=e=>{if(!card.contains(e.relatedTarget))card.classList.remove('port-drop')};
+    card.ondrop=e=>{if(dragged==null)return;e.preventDefault();move(rows,dragged,index);draw()};
+   }
+   card.append(photo,button(item.hidden?'Восстановить':'Скрыть',()=>{
+    item.hidden=!item.hidden;
+    dirty=true;
+    draw();
+   }));
+   grid.append(card);
+  });
+ }
+ return {
+  hasChanges:()=>dirty||busy,isBusy:()=>busy,
+  async mount(container){
+   root=container;
+   if(state){draw();return}
+   root.append(node('p','Загружаем примеры работ…'));
+   await run(async()=>load(await api(BASE)));
+  }
+ };
 }

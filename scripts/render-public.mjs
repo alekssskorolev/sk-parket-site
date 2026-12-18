@@ -20,6 +20,14 @@ export function renderPublic(html){
  html=html.replace('<div class="real-works" id="real-works" hidden>','<div class="real-works" id="real-works">')
  .replace('<div class="real-works-grid" id="real-works-grid"></div>','<div class="real-works-grid" id="real-works-grid">'+tiles.join('')+'</div>');
  html=html.replace('<section class="section" id="works">','<section class="section" id="works" data-gallery-updated="'+escapeHtml(gallery.updated)+'">');
+ const portfolio=readFileSync(new URL('web-cloud/portfolio.html',root),'utf8');
+ const fallback=gallery.items.map(({title,before,after,mode,kind})=>({title,before:before?.path,after:after.path,mode,kind}));
+ html=html.replace(/(<section class="section" id="works"[^>]*><div class="wrap">)([\s\S]*?)<div class="section-action">[\s\S]*?<\/section>/,
+  (_,start,snapshot)=>start+portfolio+'<noscript>'+snapshot+'</noscript><script id="pf-fallback" type="application/json">'+JSON.stringify(fallback).replaceAll('<','\\u003c')+'</script></div></section>');
+ html=html.replace('</head>','<link rel="stylesheet" href="./portfolio.css"></head>')
+  .replace('site.js?v=legal-1','site.js?v=portfolio-1')
+  .replace('Предыдущий рисунок','Предыдущая работа').replace('Следующий рисунок','Следующая работа')
+  .replace('<span class="sr-only" id="work-photo-status"','<button class="pf-select" hidden></button><span class="sr-only" id="work-photo-status"');
  html=html.replace('<div class="price" id="price">—</div>','<div class="price" id="price">Для расчёта включите JavaScript</div>');
  html=html.replace('<p class="price-sub" id="price-sub"></p>','<p class="price-sub" id="price-sub">Стоимость можно уточнить по телефону.</p>');
  // Without JS all before/after cards remain reachable in ordinary document flow.

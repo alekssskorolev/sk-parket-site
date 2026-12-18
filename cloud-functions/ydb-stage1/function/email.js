@@ -16,6 +16,7 @@ function safeError(err){
 }
 function leadText(lead,origin){
  const lines=['Новая заявка на сайте SK Паркет.','','Имя: '+(lead.name||'Не указано'),'Телефон: +'+lead.phone,'Комментарий: '+(lead.comment||'Не указан')];
+ if(lead.works?.length)lines.push('','Выбранные работы:',...lead.works.map(({n})=>'№'+n+' '+workUrl(n)));
  if(lead.estimate){
   const e=lead.estimate;lines.push('','Предварительный расчёт:');
   if(e.area!==undefined)lines.push('Площадь: '+e.area+' м²');
@@ -39,17 +40,45 @@ function leadText(lead,origin){
  }
  lines.push('','Открыть заявки: '+origin+'/admin','','Номер заявки: '+lead.id);return lines.join('\n');
 }
-function leadHtml(lead,origin){
+const workUrl=n=>'https://skparket.ru/#work-'+n;
+const workCid=n=>'work-'+n+'@skparket.ru';
+async function workAttachments(works,readPreview){
+ if(!works?.length)return [];
+ // Share a single deadline across the gallery. A failed preview must never block delivery.
+ const signal=AbortSignal.timeout(4000),files=[];
+ let next=0,total=0;
+ async function worker(){
+  while(next<works.length&&!signal.aborted){
+   const {n,id}=works[next++];
+   try{
+    const content=await readPreview(id,signal),size=content.length;
+    if(size>512*1024)continue;
+    if(content.readUInt16BE(0)!==0xffd8||content.readUInt16BE(size-2)!==0xffd9||total+size>8*1024*1024)continue;
+    total+=size;
+    files.push({filename:'work-'+n+'.jpg',content,contentType:'image/jpeg',contentDisposition:'inline',cid:workCid(n)});
+   }catch{/* The link and number remain available in both email formats. */}
+  }
+ }
+ await Promise.all(Array.from({length:Math.min(5,works.length)},worker));
+ return files;
+}
+function leadHtml(lead,origin,images=[]){
  const phone=String(lead.phone).replace(/\D/g,'');
- const content=escapeHTML(leadText(lead,origin)).replace('Телефон: +'+phone,'Телефон: <a href="tel:+'+phone+'">+'+phone+'</a>');
- return '<!doctype html><html lang="ru"><meta charset="utf-8"><body><div style="font-family:Arial,sans-serif;white-space:pre-wrap;line-height:1.5">'+content+'</div></body></html>';
+ const content=escapeHTML(leadText({...lead,works:[]},origin)).replace('Телефон: +'+phone,'Телефон: <a href="tel:+'+phone+'">+'+phone+'</a>');
+ const cards=(lead.works||[]).map(({n,title})=>{
+  const label=escapeHTML('№'+n+(title?' · '+title:''));
+  const img=images.some(file=>file.cid===workCid(n))?'<img src="cid:'+workCid(n)+'" width="480" alt="Работа №'+n+'" style="display:block;width:100%;max-width:480px;height:auto;margin-bottom:6px">':'';
+  return '<p style="margin:0 0 24px"><a href="'+workUrl(n)+'">'+img+'<strong>'+label+'</strong></a></p>';
+ }).join('');
+ const gallery=cards?'<h2>Выбранные работы</h2>'+cards:'';
+ return '<!doctype html><html lang="ru"><meta charset="utf-8"><body style="font-family:Arial,sans-serif;line-height:1.5"><div style="white-space:pre-wrap">'+content+'</div>'+gallery+'</body></html>';
 }
 async function leadAttachment(lead){
  const {leadWorkbook}=await import('./lead-export.mjs');
  const workbook=leadWorkbook(lead);
  return {filename:'Заявка-'+String(lead.id).replace(/[^a-zA-Z0-9_-]/g,'')+'-смета.xlsx',content:Buffer.from(await workbook.arrayBuffer()),contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
 }
-function createEmail({storage,env=process.env,createTransport=nodemailer.createTransport,now=()=>Date.now()}){
+function createEmail({storage,readPreview,env=process.env,createTransport=nodemailer.createTransport,now=()=>Date.now()}){
  const smtpReady=()=>env.EMAIL_ENABLED==='true'&&address(env.SMTP_USER)&&/@(?:mail|bk|list|inbox|internet)\.ru$/i.test(env.SMTP_USER)&&typeof env.SMTP_PASSWORD==='string'&&env.SMTP_PASSWORD.length>0&&/^https:\/\/[a-z0-9.-]+$/.test(env.ADMIN_ORIGIN||'');
  const fallbackRecipients=()=>address(env.EMAIL_TO)?[env.EMAIL_TO]:[];
  const ready=()=>smtpReady()&&address(env.EMAIL_TO);
@@ -86,7 +115,13 @@ function createEmail({storage,env=process.env,createTransport=nodemailer.createT
   const transport=createTransport({host:'smtp.mail.ru',port:465,secure:true,family:4,auth:{user:env.SMTP_USER,pass:env.SMTP_PASSWORD},connectionTimeout:5000,greetingTimeout:5000,socketTimeout:15000,dnsTimeout:4000,tls:{minVersion:'TLSv1.2',rejectUnauthorized:true},logger:false,debug:false,disableFileAccess:true,disableUrlAccess:true});
   try{
    const id=lead?createHash('sha256').update(lead.id).digest('hex'):randomBytes(16).toString('hex');
-   const extra=lead?{html:leadHtml(lead,env.ADMIN_ORIGIN),...(lead.estimate?{attachments:[await leadAttachment(lead)]}:{})}:{};
+   const extra={};
+   if(lead){
+    const attachments=await workAttachments(lead.works,readPreview);
+    extra.html=leadHtml(lead,env.ADMIN_ORIGIN,attachments);
+    if(lead.estimate)attachments.unshift(await leadAttachment(lead));
+    if(attachments.length)extra.attachments=attachments;
+   }
    const to=recipients.length===1?recipients[0]:recipients;
    const result=await transport.sendMail({...extra,from:{name:'SK Паркет',address:env.SMTP_USER},to,subject:lead?'Новая заявка — SK Паркет':'Проверка почты — SK Паркет',messageId:'<skparket-'+id+'@'+env.SMTP_USER.split('@')[1]+'>',text:lead?leadText(lead,env.ADMIN_ORIGIN):'SK Паркет: проверка уведомлений. Новая заявка не создавалась.\n\nОткрыть заявки: '+env.ADMIN_ORIGIN+'/admin'});
    const accepted=new Set((result.accepted||[]).map(x=>String(x).toLowerCase()));

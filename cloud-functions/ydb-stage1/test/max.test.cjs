@@ -24,3 +24,10 @@ test('MAX queue retries durable jobs, isolates Telegram jobs, and leases concurr
  f.advance(61000);f.failure=false;await Promise.all([f.max.flush(),f.max.flush()]);assert(!f.jobs.has('max'));assert(f.jobs.has('telegram'));const sends=f.calls.filter(x=>x.url.pathname==='/messages');assert.equal(sends.length,2);const message=JSON.parse(sends.at(-1).options.body);assert.equal(message.attachments[0].payload.buttons[0][0].url,'https://admin.example/admin');assert(!message.text.includes('Телефон'));
 });
 test('MAX token absence never drains queue or starts pairing',async()=>{const f=fixture();const max=createMax({storage:f.storage,env:{}});assert.equal(max.ready(),false);await max.flush();await assert.rejects(max.action('pair'),/Lockbox/)});
+test('max includes only public work numbers and links from the selection',async()=>{
+ const f=fixture();f.settings={userId:'9'};
+ f.jobs.set('lead',{provider:'max',expires:f.now()+86400000,attempts:0,next:0,leaseUntil:0,workNumbers:[174,2]});
+ await f.max.flush();
+ const msg=JSON.parse(f.calls.at(-1).options.body);
+ for(const n of [174,2])assert.ok(msg.text.includes('№'+n+' https://skparket.ru/#work-'+n));
+});

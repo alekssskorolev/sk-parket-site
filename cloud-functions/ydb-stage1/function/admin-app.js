@@ -44,7 +44,7 @@ function createAdminHandler({storage,telegram,max,email,gallery,hero,priceSync,e
    if(write&&h.origin!==origin)fail(403,'Запрос с другого сайта запрещён');
    if(assets[route]&&['GET','HEAD'].includes(method)){
     const module=event.queryStringParameters?.module;
-    const selected=route==='/gallery-admin.js'&&module==='item-sections'?'item-sections.js':route==='/gallery-admin.js'&&module==='price-sync'?'price-sync-admin.js':route==='/gallery-admin.js'&&module==='hero'?'hero-admin.js':route==='/gallery-admin.js'&&module==='hero-preview'?'hero-preview.html':route==='/engine.js'&&module==='hero'?'hero-display.js':route==='/engine.js'&&module==='hero-preview'?'hero-preview.js':assets[route];
+    const selected=route==='/gallery-admin.js'&&module==='portfolio'?'portfolio.js':route==='/gallery-admin.js'&&module==='item-sections'?'item-sections.js':route==='/gallery-admin.js'&&module==='price-sync'?'price-sync-admin.js':route==='/gallery-admin.js'&&module==='hero'?'hero-admin.js':route==='/gallery-admin.js'&&module==='hero-preview'?'hero-preview.html':route==='/engine.js'&&module==='hero'?'hero-display.js':route==='/engine.js'&&module==='hero-preview'?'hero-preview.js':assets[route];
     if(selected==='hero-preview.html'){
      out['X-Frame-Options']='SAMEORIGIN';out['Content-Security-Policy']=out['Content-Security-Policy'].replace("frame-ancestors 'none'","frame-ancestors 'self'").replace("img-src 'self' data: blob:","img-src 'self' data: blob: https://skparket.ru");
     }
@@ -76,12 +76,12 @@ function createAdminHandler({storage,telegram,max,email,gallery,hero,priceSync,e
      fail(405,'Метод не поддерживается');
     }
     if(!gallery)fail(503,'Галерея пока не настроена');
-    if(route==='/api/admin/gallery'&&method==='GET')return reply(200,await gallery.state());
-    if(route==='/api/admin/gallery'&&method==='PUT'){const b=json(200000);return reply(200,await gallery.save(b.revision,b.items))}
-    if(route==='/api/admin/gallery/publish'&&method==='POST'){const b=json(1024);return reply(200,await gallery.publish(b.revision))}
-    if(route==='/api/admin/gallery/media'&&method==='POST'){const b=json(2000000);return reply(201,await gallery.upload(b.data,b.heroDevice??null))}
+    if(route==='/api/admin/gallery'&&method==='GET')return reply(200,event.queryStringParameters?.view==='catalog'?await gallery.catalog():await gallery.state());
+    if(route==='/api/admin/gallery'&&method==='PUT'){const b=json(950000);if(b.portfolio)return reply(200,await gallery.saveWorks(b.revision,b.portfolio));return reply(200,await gallery.save(b.revision,b.items))}
+    if(route==='/api/admin/gallery/publish'&&method==='POST'){const b=json(1024);if(b.portfolio===true)return reply(200,await gallery.publishWorks(b.revision));return reply(200,await gallery.publish(b.revision))}
+    if(route==='/api/admin/gallery/media'&&method==='POST'){const b=json(2000000);if(b.portfolio===true)return reply(201,await gallery.uploadWork(b));return reply(201,await gallery.upload(b.data,b.heroDevice??null))}
     const photo=route.match(/^\/api\/admin\/gallery\/media\/([a-f0-9-]{36})$/);
-    if(photo&&method==='GET'){const image=await gallery.image(photo[1],true);return {statusCode:200,headers:{...out,'Content-Type':'image/webp'},body:image.data.toString('base64'),isBase64Encoded:true}}
+    if(photo&&method==='GET'){const image=await gallery.image(photo[1],true,event.queryStringParameters?.size);return {statusCode:200,headers:{...out,'Content-Type':'image/webp'},body:image.data.toString('base64'),isBase64Encoded:true}}
     if(photo&&method==='DELETE')return reply(200,await gallery.remove(photo[1]));
     fail(404,'Не найдено');
    }

@@ -28,7 +28,7 @@ function createPublicHandler({storage,telegram,email,gallery,hero,env=process.en
    if(route==='/api/gallery'&&method==='GET'&&event.queryStringParameters?.view==='hero'){out['Cache-Control']='public, max-age=60, stale-while-revalidate=30';return reply(200,hero?await hero.manifest():null)}
    if(route==='/api/gallery'&&method==='GET')return reply(200,gallery?await gallery.manifest():{configured:false,items:[]});
    if(route.startsWith('/api/gallery/images/')&&method==='GET'){
-    if(!gallery)fail(404,'Фотография не найдена');const image=await gallery.image(route.slice('/api/gallery/images/'.length));return {statusCode:200,headers:{...out,'Content-Type':'image/webp','Cache-Control':'public, max-age=300'},body:image.data.toString('base64'),isBase64Encoded:true};
+    if(!gallery)fail(404,'Фотография не найдена');const image=await gallery.image(route.slice('/api/gallery/images/'.length),false,event.queryStringParameters?.size);return {statusCode:200,headers:{...out,'Content-Type':image.type||'image/webp','Cache-Control':'public, max-age=300'},body:image.data.toString('base64'),isBase64Encoded:true};
    }
    const enabled=intakeEnabled(env);
    if(route==='/api/config'&&method==='GET'){const current=await storage.current();return reply(200,{...current,config:normalizeConfig(current.config),leadsEnabled:enabled,photosEnabled:false,consentVersion:enabled?env.CONSENT_VERSION:null});}
@@ -44,7 +44,15 @@ function createPublicHandler({storage,telegram,email,gallery,hero,env=process.en
    if(b.photos!==undefined&&(!Array.isArray(b.photos)||b.photos.length))fail(422,'Фотографии пока не подключены. Уберите вложения и отправьте заявку заново.');
    if(typeof b.requestId!=='string'||!(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i).test(b.requestId))fail(422,'Обновите страницу и повторите отправку');
    const selection=b.selection===undefined?null:checkedSelection(b.selection);
+   const {workNumbers=[]}=b;
+   if(!Array.isArray(workNumbers)||workNumbers.length>50||workNumbers.some(n=>!Number.isInteger(n)||n<1||n>999999)||new Set(workNumbers).size!==workNumbers.length)fail(422,'Выберите до 50 разных работ из галереи');
    const normalized={name:b.name.trim(),phone,comment:b.comment,consentVersion:b.consentVersion,selection,version:selection?b.version:null};
+   // Keep pre-gallery request fingerprints compatible with retries during rollout.
+   if(workNumbers.length)normalized.workNumbers=workNumbers;
+   if(b.workIds!==undefined){
+    if(!Array.isArray(b.workIds)||b.workIds.length!==workNumbers.length||b.workIds.some(id=>typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)))fail(422,'Проверьте выбранные работы');
+    normalized.workIds=b.workIds;
+   }
    const requestId=b.requestId.toLowerCase(),fingerprint=hash(JSON.stringify(normalized));
    // Recover an already committed submission even if prices changed since the lost response.
    const existing=await storage.lookupRequest(requestId);
@@ -56,7 +64,9 @@ function createPublicHandler({storage,telegram,email,gallery,hero,env=process.en
    if(!await storage.limit('leads-ip:'+hash(ip)+':'+Math.floor(+date/3600000),8,3600000,+date)||!await storage.limit('leads-global:'+Math.floor(+date/3600000),150,3600000,+date))fail(429,'Слишком много обращений. Попробуйте позже.');
    const current=await storage.current();let estimate=null;
    if(selection){if(b.version!==current.version)fail(409,'Цены обновились. Пересчитайте стоимость перед отправкой.');estimate={...calculate(current.config,selection),priceVersion:current.version}}
-   const order={id:makeId(),created:date,name:normalized.name,phone,rawPhone:b.phone,comment:normalized.comment,estimate,consent:true,consentAt:date,consentVersion:env.CONSENT_VERSION};
+   const works=workNumbers.length?await gallery.selected(workNumbers):[];
+   if(b.workIds&&works.some((w,i)=>w.id!==b.workIds[i]))fail(422,'Фотография изменилась. Обновите страницу и выберите работу заново.');
+   const order={works,id:makeId(),created:date,name:normalized.name,phone,rawPhone:b.phone,comment:normalized.comment,estimate,consent:true,consentAt:date,consentVersion:env.CONSENT_VERSION};
    const emailQueued=email?(typeof email.hasRecipients==='function'?await email.hasRecipients():!!email.ready()):false;
    const saved=await storage.insertLeadOnce(order,requestId,fingerprint,+date+7*86400000,telegram?.ready()||false,emailQueued);
    // Notification failure or SMTP latency must never turn a committed application into a failed submission.

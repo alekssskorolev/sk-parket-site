@@ -18,3 +18,10 @@ test('leased job cannot be sent by another invocation; unpaired bot does not dra
 test('concurrent workers claim each notification only once while lease is valid',async()=>{const f=fixture();f.settings={chatId:'9'};f.jobs.set('x',{expires:f.now()+86400000,attempts:0,next:0,leaseUntil:0});await Promise.all([f.telegram.flush(),f.telegram.flush()]);assert.equal(f.calls.filter(x=>x.method==='sendMessage').length,1)});
 test('disabled token and spoofed HTTP timer cannot cause sends',async()=>{const f=fixture();const tg=createTelegram({storage:f.storage,env:{}});assert.equal((await tg.status()).ready,false);await tg.flush();await assert.rejects(tg.action('pair'),/Lockbox/);const e={messages:[{event_metadata:{event_type:'yandex.cloud.events.serverless.triggers.TimerMessage',folder_id:'b1g5jvictf4s63dq76k4'}}]};assert.equal(isTimerEvent(e),true);assert.equal(isTimerEvent({...e,httpMethod:'POST'}),false);assert.equal(isTimerEvent({...e,headers:{host:'public'}}),false);assert.equal(isTimerEvent({messages:[]}),false)});
 test('wrong bot and existing webhook are never silently overwritten',async()=>{const f=fixture();for(const [method,result]of [['getMe',{username:'other_bot'}],['getWebhookInfo',{url:'https://existing.example'}]]){const tg=createTelegram({storage:f.storage,env:ENV,fetchImpl:async url=>({ok:true,json:async()=>({ok:true,result:url.endsWith('/'+method)?result:{username:'skparket_bot'}})})});await assert.rejects(tg.action('pair'),e=>e.status===409);assert.equal(f.settings,null)}});
+test('telegram includes only public work numbers and links from the selection',async()=>{
+ const f=fixture();f.settings={chatId:'9'};
+ f.jobs.set('lead',{provider:'telegram',expires:f.now()+86400000,attempts:0,next:0,leaseUntil:0,workNumbers:[174,2]});
+ await f.telegram.flush();
+ const msg=f.calls.at(-1).data;
+ for(const n of [174,2])assert.ok(msg.text.includes('№'+n+' https://skparket.ru/#work-'+n));
+});

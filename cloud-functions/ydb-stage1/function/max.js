@@ -1,4 +1,5 @@
 'use strict';
+const {notificationText}=require('./telegram');
 const {randomBytes,createHash}=require('node:crypto');
 const https=require('node:https');
 const {readFileSync,existsSync}=require('node:fs');
@@ -26,9 +27,9 @@ function createMax({storage,env=process.env,fetchImpl=maxFetch,now=()=>Date.now(
   return b;
  }
  async function status(){const s=await storage.maxSettings();return {ready:!!ready(),connected:!!s?.userId,bot:BOT,pending:(await storage.maxPending()).filter(j=>j.provider==='max').length}}
- async function send(userId,test=false){
+ async function send(userId,test=false,numbers){
   if(!await storage.limit('max-send',2,1000,now()))throw Object.assign(Error('MAX: повторите через секунду'),{retryAfter:1});
-  return call('/messages?user_id='+encodeURIComponent(userId),'POST',{text:test?'SK Паркет: проверка уведомлений MAX. Новая заявка не создавалась.':'Новая заявка на сайте SK Паркет. Откройте защищённую админку, чтобы посмотреть обращение.',attachments:[{type:'inline_keyboard',payload:{buttons:[[{type:'link',text:'Открыть заявки',url:env.ADMIN_ORIGIN+'/admin'}]]}}]});
+  return call('/messages?user_id='+encodeURIComponent(userId),'POST',{text:test?'SK Паркет: проверка уведомлений MAX. Новая заявка не создавалась.':notificationText(numbers),attachments:[{type:'inline_keyboard',payload:{buttons:[[{type:'link',text:'Открыть заявки',url:env.ADMIN_ORIGIN+'/admin'}]]}}]});
  }
  async function action(action){
   if(action==='diagnose'){if(!await storage.limit('max-diagnose',12,3600000,now()))fail(429,'Повторите проверку позже');const me=await call('/me');return {ok:true,bot:me.username,correctBot:me.username?.toLowerCase()===BOT}}
@@ -73,7 +74,7 @@ function createMax({storage,env=process.env,fetchImpl=maxFetch,now=()=>Date.now(
     if(!p||p.provider!=='max'||p.expires<=now()||p.next>now()||p.leaseUntil>now())return {result:false};
     return {value:{...p,lease,leaseUntil:now()+60000,attempts:p.attempts+1},result:true};
    });if(!claimed)continue;sent++;
-   try{await send(s.userId);await storage.maxJob(job.id,p=>p?.lease===lease?{value:null,result:true}:{result:false})}
+   try{await send(s.userId,false,job.workNumbers);await storage.maxJob(job.id,p=>p?.lease===lease?{value:null,result:true}:{result:false})}
    catch(e){await storage.maxJob(job.id,p=>p?.lease===lease?{value:{...p,leaseUntil:0,next:now()+Math.max(e.retryAfter||0,Math.min(3600,30*2**Math.min(p.attempts,7)))*1000},result:true}:{result:false})}
   }
  }

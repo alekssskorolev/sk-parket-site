@@ -1,4 +1,4 @@
-import {galleryImages} from './image-manifest.js';
+import {createPortfolio} from './portfolio.js';
 import {request,API_ORIGIN} from './api.js';
 import {calculate,normalizeConfig} from './engine.js';
 
@@ -136,21 +136,18 @@ let selectedEstimate=null;
 function setSummary(summary=''){if(!summary)selectedEstimate=null;$('selected-summary').textContent=summary;$('summary-box').hidden=!summary;}
 $('remove-summary').addEventListener('click',()=>setSummary());
 function resetSubmission(){if(submitting)return;pendingRequestId=null;$('contact-form').classList.remove('submitted');$('callback-dialog').classList.remove('callback-success');$('form-status').textContent=''}
-function openCallback(summary='',source='callback'){resetSubmission();leadSource=source;const btn=$('contact-form').querySelector('button[type=submit]');if(btn)btn.textContent=source==='calculator'?'Отправить заявку':'Заказать звонок';setSummary(summary);$('callback-form-slot').append($('contact-form'));$('callback-dialog').showModal();document.body.classList.add('modal-open');}
+function openCallback(summary='',source='callback'){resetSubmission();leadSource=source;const btn=$('contact-form').querySelector('button[type=submit]');if(btn)btn.textContent=source!=='callback'?'Отправить заявку':'Заказать звонок';setSummary(summary);$('callback-form-slot').append($('contact-form'));$('callback-dialog').showModal();document.body.classList.add('modal-open');}
 $('callback-dialog').addEventListener('close',()=>{resetSubmission();leadSource='callback';const btn=$('contact-form').querySelector('button[type=submit]');if(btn)btn.textContent='Заказать звонок';setSummary();$('form-home').append($('contact-form'));document.body.classList.remove('modal-open')});
 document.querySelectorAll('.request-call').forEach(b=>b.addEventListener('click',()=>openCallback()));
 $('discuss').addEventListener('click',()=>{if(!estimate)return;selectedEstimate={version:publicState.version,selection:structuredClone(estimate.selection)};openCallback('Ориентировочная смета: '+estimate.area+' м²; '+estimate.pattern+'; '+estimate.base+'. '+estimate.range+'. '+estimate.spec+'.'+(estimate.own?' Материалы заказчика: '+estimate.own+'.':'')+(floorPhotos.length?' Добавлено фотографий пола: '+floorPhotos.length+'.':''),'calculator')});
-function info(title,text){$('info-title').textContent=title;$('info-text').textContent=text;$('info-dialog').showModal()}document.querySelectorAll('.call-demo').forEach(b=>b.addEventListener('click',()=>info('Телефон пока не подключён','Номер исполнителя пока не указан. Для обращения используйте форму обратной связи.')));$('info-contact').addEventListener('click',e=>{if($('callback-dialog').open)e.preventDefault();$('info-dialog').close()});const worksTrack=$('works-track');let worksCards=[...worksTrack.querySelectorAll('.gallery-card')],workIndex=0;
+function info(title,text){$('info-title').textContent=title;$('info-text').textContent=text;$('info-dialog').showModal()}document.querySelectorAll('.call-demo').forEach(b=>b.addEventListener('click',()=>info('Телефон пока не подключён','Номер исполнителя пока не указан. Для обращения используйте форму обратной связи.')));$('info-contact').addEventListener('click',e=>{if($('callback-dialog').open)e.preventDefault();$('info-dialog').close()});
 const galleryNode=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
-function syncWorks(){if(!worksCards.length)return;const width=worksCards[0].getBoundingClientRect().width;workIndex=Math.max(0,Math.min(worksCards.length-1,Math.round(worksTrack.scrollLeft/(width+24))));worksTrack.style.height=(worksCards[workIndex].getBoundingClientRect().height+24)+'px';const pair=worksCards[workIndex]?.querySelector('.pair');if(pair)worksTrack.parentElement.style.setProperty('--gallery-photo-height',pair.getBoundingClientRect().height+'px');$('works-prev').disabled=workIndex===0;$('works-next').disabled=workIndex===worksCards.length-1;const controls=$('works-prev').parentElement;controls.hidden=worksCards.length<2;}
-function goToWork(index){if(!worksCards.length)return;worksTrack.scrollTo({left:index*(worksCards[0].getBoundingClientRect().width+24),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})}
-function moveWork(direction){goToWork(Math.max(0,Math.min(worksCards.length-1,workIndex+direction)))}
-$('works-prev').onclick=()=>moveWork(-1);$('works-next').onclick=()=>moveWork(1);worksTrack.addEventListener('scroll',syncWorks,{passive:true});addEventListener('resize',syncWorks);worksTrack.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();moveWork(e.key==='ArrowRight'?1:-1)}});
-const workDialog=$('work-dialog');let savedBodyOverflow='',workPhotos=[],workPhotoIndex=0,workSwipe=null;
-workDialog.addEventListener('close',()=>{document.body.style.overflow=savedBodyOverflow;workPhotos=[];workSwipe=null});
+const workDialog=$('work-dialog');let savedBodyOverflow='',workPhotos=[],workPhotoIndex=0,onZoomChange=null;
+workDialog.addEventListener('close',()=>{document.body.style.overflow=savedBodyOverflow;workPhotos=[];onZoomChange=null});
 function showWorkPhoto(index){
  if(!workPhotos.length)return;
  workPhotoIndex=(index+workPhotos.length)%workPhotos.length;
+ onZoomChange?.(workPhotoIndex);
  const selected=workPhotos[workPhotoIndex],image=galleryNode('img',undefined,'work-view-image');
  image.crossOrigin='anonymous';image.src=selected.src;image.alt=selected.alt;image.decoding='async';image.draggable=false;
  $('work-detail-photos').replaceChildren(image);
@@ -161,35 +158,45 @@ function showWorkPhoto(index){
  $('work-photo-status').textContent=multiple?'Изображение '+(workPhotoIndex+1)+' из '+workPhotos.length+'. '+selected.alt:'';
 }
 function moveWorkPhoto(direction){if(workDialog.open&&workPhotos.length>1)showWorkPhoto(workPhotoIndex+direction)}
-function openWorkPhoto(card,target){
- const images=[...card.querySelectorAll('.photo-cell img')];if(!images.length)return;
- const selected=images.includes(target)?target:images[0];
- // Tile navigation stays inside geometric drawings, never mixing in before/after pairs.
- const group=card.closest('#real-works-grid');
- const sources=group?[...group.querySelectorAll('.photo-cell img')]:[selected];
- workPhotos=sources.map(img=>({src:img.dataset.fullSrc||img.src,alt:img.alt,title:group?(img.closest('.gallery-card')?.querySelector('.caption h3')?.textContent.trim()||img.alt):''}));workPhotoIndex=sources.indexOf(selected);
- showWorkPhoto(workPhotoIndex);
+function openWorkPhoto(photos,index,onChange){
+ workPhotos=photos.map(x=>({src:x.src,alt:x.alt,title:x.alt}));
+ onZoomChange=onChange;
+ showWorkPhoto(index);
  savedBodyOverflow=document.body.style.overflow;document.body.style.overflow='hidden';workDialog.showModal();
 }
 $('work-photo-prev').addEventListener('click',()=>moveWorkPhoto(-1));
 $('work-photo-next').addEventListener('click',()=>moveWorkPhoto(1));
 workDialog.addEventListener('keydown',e=>{if(workPhotos.length>1&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();e.stopPropagation();moveWorkPhoto(e.key==='ArrowRight'?1:-1)}});
-$('work-detail-photos').addEventListener('pointerdown',e=>{
- if(e.pointerType!=='touch')return;
+function swipe(target,move){
+ let workSwipe=null,suppress=false;
+ target.addEventListener('click',e=>{if(suppress&&e.detail){e.stopImmediatePropagation();suppress=false}},true);
+ target.addEventListener('pointerdown',e=>{
+ suppress=false;if(e.pointerType!=='touch')return;
  if(!e.isPrimary||window.visualViewport?.scale>1){workSwipe=null;return}
  workSwipe={id:e.pointerId,x:e.clientX,y:e.clientY};e.currentTarget.setPointerCapture(e.pointerId);
 });
-$('work-detail-photos').addEventListener('pointerup',e=>{
+ target.addEventListener('pointerup',e=>{
  const start=workSwipe;workSwipe=null;if(!start||start.id!==e.pointerId)return;
  const dx=e.clientX-start.x,dy=e.clientY-start.y;
- if(Math.abs(dx)>=50&&Math.abs(dx)>Math.abs(dy)*1.5)moveWorkPhoto(dx<0?1:-1);
+ if(Math.abs(dx)>=50&&Math.abs(dx)>Math.abs(dy)*1.5){suppress=true;move(dx<0?1:-1)}
 });
-$('work-detail-photos').addEventListener('pointercancel',()=>{workSwipe=null});
-function bindWorks(cards){cards.forEach(card=>card.querySelector('.work-photo-trigger').addEventListener('click',e=>openWorkPhoto(card,e.target.closest('img'))))}bindWorks([...worksCards,...document.querySelectorAll('#real-works-grid .gallery-card')]);syncWorks();new ResizeObserver(syncWorks).observe(worksTrack);
-const galleryImageSizes=tile=>tile?'(max-width:699px) calc((100vw - 48px)/2), (max-width:1119px) calc((100vw - 88px)/2), 516px':'(max-width:699px) calc(100vw - 40px), (max-width:1119px) calc((100vw - 68px)/2), 526px';
-function galleryCard(x){const single=x.mode==='single',sources=single?[['after','']]:[['before','До'],['after','После']];if(!sources.every(([key])=>/^\/api\/gallery\/images\/[a-f0-9-]{36}$/.test(x[key]?.path)))return null;const n=galleryNode,card=n('article',undefined,'gallery-card gallery-has-photos'),button=n('button',undefined,'work-photo-trigger'),pair=n('div',undefined,'pair photo-pair'+(single?' photo-single':''));button.type='button';button.setAttribute('aria-label','Увеличить: '+x.title);for(const [key,label]of sources){const cell=n('div',undefined,'photo-cell'),img=n('img');img.crossOrigin='anonymous';img.src=API_ORIGIN+x[key].path;img.alt=(label?label+' — ':'')+x.title;img.width=x[key].width;img.height=x[key].height;img.loading='lazy';img.decoding='async';const v=galleryImages[x[key].path];if(v){const picture=n('picture'),source=n('source');source.type='image/webp';source.srcset=v.webp;source.sizes=galleryImageSizes(x.placement==='grid'||single);img.src=v.src;img.srcset=v.jpeg;img.sizes=source.sizes;img.dataset.fullSrc=v.full;picture.append(source,img);cell.append(picture)}else cell.append(img);pair.append(cell)}button.append(pair);const caption=n('div',undefined,'caption');caption.append(n('h3',x.title));if(x.description)caption.append(n('p',x.description));if(x.kind==='visualization')caption.append(n('small','Визуализация варианта укладки'));card.dataset.description=(x.kind==='visualization'?'Визуализация варианта укладки. ':'')+x.description;card.append(button,caption);return card}
-async function loadGallery(){try{const r=await request('/api/gallery');if(!r.ok)return;const g=await r.json();if(!g.configured||!Array.isArray(g.items))return;const section=$('works');if(g.updated&&section.dataset.galleryUpdated===g.updated)return;const cards=[],tiles=[];for(const x of g.items){const card=galleryCard(x);if(card)(x.placement==='grid'||x.mode==='single'?tiles:cards).push(card)}section.hidden=!cards.length&&!tiles.length;document.querySelectorAll('a[href="#works"]').forEach(a=>a.hidden=section.hidden);worksTrack.parentElement.hidden=!cards.length;$('real-works').hidden=!tiles.length;$('real-works-grid').replaceChildren(...tiles);worksTrack.replaceChildren(...cards);worksCards=cards;workIndex=0;worksTrack.scrollLeft=0;section.dataset.galleryUpdated=g.updated||'';bindWorks([...cards,...tiles]);syncWorks();syncWorks();
- }catch{/* Preserve the current gallery on a temporary network failure. */}}loadGallery();
+ target.addEventListener('pointercancel',()=>{workSwipe=null});
+ }
+const portfolio=createPortfolio({
+ zoom:openWorkPhoto,consult:()=>openCallback('','portfolio'),
+ changed:()=>{pendingRequestId=null},busy:()=>submitting
+});
+swipe($('work-detail-photos'),moveWorkPhoto);
+swipe($('pf-open'),portfolio.step);
+async function loadGallery(){
+ let gallery;
+ try{
+  const response=await request('/api/gallery',{signal:AbortSignal.timeout(10000)});
+  if(response.ok)gallery=await response.json();
+ }catch{/* Use the static public snapshot if the API is unavailable. */}
+ portfolio.mount(gallery);
+}
+loadGallery();
 document.querySelectorAll('dialog').forEach(d=>{d.querySelector('.close').addEventListener('click',()=>d.close());d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()}})});
 
 async function compressedPhotos(){const photos=[];for(const item of floorPhotos){let bitmap;try{bitmap=await createImageBitmap(item.file)}catch{throw Error('Не удалось прочитать фото «'+item.file.name+'». Удалите его или добавьте JPEG/PNG.')}const ratio=Math.min(1,1600/Math.max(bitmap.width,bitmap.height)),canvas=document.createElement('canvas');canvas.width=Math.round(bitmap.width*ratio);canvas.height=Math.round(bitmap.height*ratio);canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();const jpeg=canvas.toDataURL('image/jpeg',.8).split(',')[1];if(jpeg.length>2800000)throw Error('Фото слишком большое. Добавьте уменьшенную копию.');photos.push({data:jpeg});}return photos;}
@@ -235,6 +242,7 @@ $('contact-form').addEventListener('submit',async e=>{
  pendingRequestId||=crypto.randomUUID();
  const goalSource=leadSource;
  const payload={requestId:pendingRequestId,name:$('client-name').value.trim(),phone:$('phone').value,comment:$('comment').value,consent:true,consentVersion:publicState.consentVersion,website:$('website').value,...(selectedEstimate||{}),photos:[]};
+ if(goalSource==='portfolio'&&portfolio.numbers().length){payload.workNumbers=portfolio.numbers();payload.workIds=portfolio.ids()}
  const b=e.submitter||$('contact-form').querySelector('button[type=submit]');submitting=true;b.disabled=true;
  for(const id of ['client-name','phone','comment','consent'])$(id).disabled=true;
  $('form-status').textContent='Отправляем…';

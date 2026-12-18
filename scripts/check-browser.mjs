@@ -18,7 +18,6 @@ const browser=await chromium.launch({headless:true});
 let evidencePage;
 try{
  const context=await browser.newContext(),page=await context.newPage(),errors=[];let mockedSubmissions=0;
- await page.addInitScript(()=>{window.__galleryReplacementCount=0;addEventListener('DOMContentLoaded',()=>{const track=document.getElementById('works-track');if(track)new MutationObserver(ms=>{window.__galleryReplacementCount+=ms.filter(m=>m.type==='childList').length}).observe(track,{childList:true})},{once:true})});
  evidencePage=page;
  page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR: '+e.message)});
  await routeCandidate(context);
@@ -27,8 +26,9 @@ try{
  await context.route('**/api/leads',r=>{const headers={'access-control-allow-origin':'https://skparket.ru','access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'Content-Type'};if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers});mockedSubmissions++;return r.fulfill({status:200,headers,contentType:'application/json',body:'{"ok":true,"id":"seo-mock-only-no-record"}'})});
  await page.goto(url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>document.querySelector('#price')?.textContent.includes('₽'),{},{timeout:45000});
- await page.waitForFunction(()=>document.querySelectorAll('#works-track .gallery-has-photos').length>0,{},{timeout:45000});
- if(candidate){assert.equal(await page.evaluate(()=>window.__galleryReplacementCount),0,'Static gallery should not be rebuilt when revisions match');}
+ const gallerySelector=baseline?'#works-track .gallery-has-photos':'#pf-rail button';
+ await page.locator(gallerySelector).first().waitFor({state:'attached',timeout:45000});
+ if(!baseline)assert.equal(await page.locator('#pf-rail img[src]').count(),0,'Offscreen previews must remain unloaded');
  assert.equal(await page.locator('h1').count(),1);
  if(!baseline){assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),'https://skparket.ru/');assert.equal(await page.locator('meta[name=robots]').count(),0);}
  writeFileSync(out+'/metadata.json',JSON.stringify({baseline,candidate,url,title:await page.title(),meta:await page.locator('head meta,head link[rel=canonical]').evaluateAll(es=>es.map(e=>e.outerHTML))},null,2));
@@ -47,15 +47,21 @@ try{
  await page.locator('#menu').click();assert.equal(await page.locator('#menu').getAttribute('aria-expanded'),'true');
  await page.locator('#menu').click();
  await page.locator('#works').scrollIntoViewIfNeeded();
- console.log(JSON.stringify({stage:'before-lightbox',checks,errors,galleryCards:await page.locator('#works-track .gallery-has-photos').count()}));
- await page.locator('#works-track .photo-cell img').first().click();
+ console.log(JSON.stringify({stage:'before-lightbox',checks,errors,galleryCards:await page.locator(gallerySelector).count()}));
+ if(!baseline){
+  await page.waitForFunction(()=>document.querySelector('#pf-main')?.naturalWidth>0&&document.querySelector('#pf-rail img[src]')?.naturalWidth>0);
+  assert.ok(await page.locator('#pf-rail img[src]').count()<=6,'Only visible mobile tiles should load');
+ }
+ await page.locator(baseline?'#works-track .photo-cell img':'#pf-open').first().click();
  await page.locator('#work-dialog').waitFor({state:'visible',timeout:10000});
  await page.keyboard.press('Escape');
- await page.locator('#real-works-grid .photo-cell img').first().click();
+ await page.locator(baseline?'#real-works-grid .photo-cell img':'#pf-open').first().click();
  await page.locator('#work-dialog').waitFor({state:'visible'});
  const drawingTitle=await page.locator('#work-photo-caption').textContent();
- await page.locator('#work-photo-next').click();
- assert.notEqual(await page.locator('#work-photo-caption').textContent(),drawingTitle);
+ if(await page.locator('#work-photo-next').isVisible()){
+  await page.locator('#work-photo-next').click();
+  assert.notEqual(await page.locator('#work-photo-caption').textContent(),drawingTitle);
+ }
  await page.keyboard.press('Escape');
  assert.equal(await page.locator('a[href="tel:+79117982306"]').count()>0,true);
  assert.equal(await page.locator('a[href="mailto:skparket@bk.ru"]').count()>0,true);
@@ -65,6 +71,15 @@ try{
  assert.equal(await page.locator('#cookie-notice').isVisible(),true);
  await page.locator('#cookie-ok').click();
  assert.equal(await page.locator('#cookie-notice').isVisible(),false);
+ if(!baseline&&await page.locator('#portfolio .pf-select').isVisible()){
+  await page.locator('#portfolio .pf-select').click();
+  assert.equal(await page.locator('#pf-total').textContent(),'1');
+  await page.locator('#pf-consult').click();
+  await page.locator('#pf-picked img').waitFor();
+  await page.locator('#pf-picked button[aria-label^="Убрать"]').click();
+  assert.ok(await page.locator('#pf-picked').isHidden());
+  await page.keyboard.press('Escape');
+ }
  await page.locator('.request-call').first().click();
  assert.ok(await page.locator('#callback-dialog').isVisible());
  await page.locator('#consent').uncheck();
@@ -82,10 +97,10 @@ try{
 
  if(!baseline){
   if(candidate||!process.argv[4])assert.equal(await page.locator('#published-rates').count(),0);
-  await page.waitForFunction(()=>{for(const e of document.images)if(e.loading!=='eager')e.loading='eager';return document.images.length>0&&[...document.images].every(e=>e.complete&&e.naturalWidth>0);},{},{timeout:60000});
+  await page.waitForFunction(()=>{const images=[...document.images].filter(e=>!e.closest('#pf-rail')||e.hasAttribute('src'));for(const e of images)if(e.loading!=='eager')e.loading='eager';return images.length>0&&images.every(e=>e.complete&&e.naturalWidth>0);},{},{timeout:60000});
   const choices=[];
   for(const dpr of [1,2,3]){
-   const mobile=await browser.newContext({viewport:{width:390,height:900},deviceScaleFactor:dpr});
+   const mobile=await browser.newContext({viewport:{width:390,height:900},javaScriptEnabled:false,deviceScaleFactor:dpr});
    await routeCandidate(mobile);await mobile.route(/mc\.yandex\.(ru|com)/,r=>r.abort());
    const p=await mobile.newPage();await p.goto(url,{waitUntil:'domcontentloaded'});
    await p.locator('#works').scrollIntoViewIfNeeded();
@@ -99,7 +114,7 @@ try{
   await routeCandidate(snapshot);await snapshot.route(/mc\.yandex\.(ru|com)/,r=>r.abort());
   const nojs=await snapshot.newPage();await nojs.goto(url,{waitUntil:'domcontentloaded'});
   assert.equal(await nojs.locator('#works .gallery-has-photos').count(),21);
-  assert.equal(await nojs.locator('#works img').count(),34);
+  assert.equal(await nojs.locator('#works .gallery-has-photos img').count(),34);
   const staticPriceSection=await nojs.locator('#published-rates').count()>0;
   if(candidate||!process.argv[4])assert.equal(staticPriceSection,false);
   assert.doesNotMatch(await nojs.locator('#works').textContent(),/Здесь будет фото/);
@@ -110,13 +125,14 @@ try{
   await failed.route('**/api/config',r=>r.abort());await failed.route('**/api/gallery',r=>r.abort());
   const offline=await failed.newPage();await offline.goto(url,{waitUntil:'domcontentloaded'});
   await offline.waitForFunction(()=>document.querySelector('#price')?.textContent==='Расчёт недоступен');
-  assert.equal(await offline.locator('#works .gallery-has-photos').count(),21);
-  assert.equal(await offline.locator('#works img').count(),34);
+  await offline.locator('#pf-open').waitFor();
+  assert.equal(await offline.locator('#pf-rail button').count(),34);
+  assert.ok(await offline.locator('#portfolio .pf-select').isHidden());
   assert.ok(await offline.locator('#discuss').isDisabled());
   assert.ok((await offline.locator('#price-sub').textContent()).includes('+7 911 798-23-06'));
   writeFileSync(out+'/api-failure.html',await offline.content());await offline.screenshot({path:out+'/api-failure.png',fullPage:true});await failed.close();
   writeFileSync(out+'/image-choices.json',JSON.stringify(choices,null,2));
-  console.log(JSON.stringify({noJavaScript:{cards:21,images:34,staticPriceSection},apiFailure:{cards:21,images:34,estimateDisabled:true},responsiveChoices:choices}));
+  console.log(JSON.stringify({noJavaScript:{cards:21,images:34,staticPriceSection},apiFailure:{tiles:34,estimateDisabled:true},responsiveChoices:choices}));
  }
 
  writeFileSync(out+'/dom.html',await page.content());

@@ -1,6 +1,72 @@
-const{test}=require('node:test'),assert=require('node:assert/strict'),{readFileSync}=require('node:fs'),{resolve}=require('node:path');const root=resolve(__dirname,'../../..'),read=p=>readFileSync(resolve(root,p),'utf8');
-test('public work heading and menu use the requested labels without overlaid before-after badges',()=>{const html=read('docs/index.html'),js=read('docs/site.js');assert.ok(html.includes('<a href="#works">Наши работы</a>'));assert.ok(html.includes('<h2>Наши работы <span class="works-comparison">(до / после)</span></h2>'));assert.ok(!html.includes('Примеры работ'));assert.ok(!html.includes('<span class="photo-label">'));assert.ok(!js.includes("cell.append(n('span',label,'photo-label'))"));assert.ok(js.includes("img.alt=(label?label+' — ':'')+x.title"))});
-test('gentle tone is CSS-only and applies consistently to drawing tiles and their viewer',()=>{const html=read('docs/index.html');assert.ok(html.includes('.real-works-grid .photo-cell img,#work-dialog[data-caption="true"] .work-view-image{filter:saturate(.78) contrast(.88) brightness(1.06)}'));assert.ok(!html.includes('backdrop-filter'));assert.ok(!html.includes('filter:url('))});
-test('carousel frames follow individual text height rather than stretching to the tallest card',()=>{const html=read('docs/index.html');assert.ok(read('docs/site.js').includes("worksTrack.style.height=(worksCards[workIndex].getBoundingClientRect().height+24)+'px'"));assert.ok(html.includes('.gallery-track{align-items:flex-start}'));assert.ok(html.includes('.gallery-track .gallery-card{align-self:flex-start;height:auto}'));assert.ok(html.includes('.gallery-track .caption>:last-child,.gallery-track .card-body>:last-child{margin-bottom:0}'))});
+const {test}=require('node:test'),assert=require('node:assert/strict'),{readFileSync}=require('node:fs'),{resolve}=require('node:path');
+const root=resolve(__dirname,'../../..'),read=p=>readFileSync(resolve(root,p),'utf8');
 
-test('carousel only scrolls horizontally so vertical touches scroll the document',()=>{const html=read('docs/index.html');assert.ok(html.includes('overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory'));assert.ok(!read('docs/site.js').includes("worksTrack.addEventListener('touchmove'"))});
+test('public gallery has a single heading and no before/after overlays',()=>{
+ const html=read('docs/index.html').replace(/<noscript>[\s\S]*?<\/noscript>/g,'');
+ assert.ok(html.includes('<a href="#works">Наши работы</a>'));
+ assert.ok(html.includes('<h2>Наши работы</h2>'));
+ assert.doesNotMatch(html,/Примеры работ|class="photo-label"|class="works-comparison"/);
+});
+test('desktop grid becomes a swipeable strip with horizontal tabs on mobile',()=>{
+ const css=read('docs/portfolio.css');
+ for(const rule of ['grid-template-columns:repeat(3,minmax(0,1fr))','flex-wrap:wrap','@media(max-width:740px)','flex-wrap:nowrap;overflow-x:auto','touch-action:pan-y pinch-zoom'])assert.ok(css.includes(rule),rule);
+ for(const file of ['portfolio.css','portfolio.js'])assert.equal(read('docs/'+file),read('web-cloud/'+file));
+});
+test('all works and category orders are independent, with no duplicates or hidden references',async()=>{
+ const {groupsFor}=await import('../../../web-cloud/portfolio.js');
+ const items=[{n:174,cats:['Ёлка','Плетёнка']},{n:1,cats:['Ёлка']},{n:2,cats:['Плетёнка']}];
+ const groups=groupsFor({items,orders:{'Ёлка':[1,1,2,9],'Плетёнка':[2,174]}});
+ assert.deepEqual([...groups.keys()],['Все','Ёлка','Плетёнка']);
+ assert.deepEqual(groups.get('Все'),items);
+ assert.deepEqual(groups.get('Ёлка'),[items[1],items[0]]);
+ assert.deepEqual(groups.get('Плетёнка'),[items[2],items[0]]);
+});
+test('deep link, visible-only loading, zoom and consultation share the same selection',async t=>{
+ const {createPortfolio}=await import('../../../web-cloud/portfolio.js');
+ class Element {
+  children=[];dataset={};classList={toggle(){}};isConnected=true;
+  append(...els){this.children.push(...els)}
+  prepend(...els){this.children.unshift(...els)}
+  replaceChildren(...els){this.children=els}
+  addEventListener(){}
+  getBoundingClientRect(){return {top:0,bottom:0,left:0,right:0}}
+  setAttribute(name,val){this[name]=val}
+  getAttribute(name){return this[name]}
+  removeAttribute(name){delete this[name]}
+  scrollIntoView(){}
+  querySelectorAll(){return []}
+ }
+ const nodes={},get=id=>nodes[id]??=new Element(),selectors=[get('select'),get('zoom-select')];
+ get('pf-total').parentElement=new Element();
+ const watchers=[];
+ class Observer {
+  constructor(fn){watchers.push(fn)}
+  observe(){} unobserve(){} disconnect(){}
+ }
+ let stored=JSON.stringify([{n:174,id:'174'},{n:1,id:'old'},{n:500,id:'500'}]),zoom;
+ const globals={IntersectionObserver:Observer,ResizeObserver:Observer,window:new Element(),location:{hash:'#work-174'},
+  document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:()=>selectors},
+  localStorage:{getItem:()=>stored,setItem:(k,v)=>stored=v}};
+ for(const [key,value] of Object.entries(globals)){
+  const old=Object.getOwnPropertyDescriptor(globalThis,key);
+  Object.defineProperty(globalThis,key,{value,configurable:true});
+  t.after(()=>{if(old)Object.defineProperty(globalThis,key,old);else delete globalThis[key]});
+ }
+ const api=createPortfolio({zoom:(...args)=>zoom=args,consult:()=>get('callback-dialog').open=true,changed(){},busy:()=>false});
+ api.mount({portfolio:{items:[1,174,3].map(n=>({n,title:'Title',cats:['Ёлка'],id:String(n)}))}});
+ assert.deepEqual(api.numbers(),[174]);
+ assert.equal(get('pf-number').textContent,'№ 174');
+ const imgs=get('pf-rail').children.map(tile=>tile.children[0]);
+ assert.ok(imgs.every(img=>!img.src));assert.equal(get('pf-main').src,undefined);
+ watchers[0]([{target:imgs[1],isIntersecting:true}]);
+ watchers[1]([{isIntersecting:true}]);
+ assert.match(imgs[1].src,/174\?size=thumb$/);assert.equal(imgs[0].src,undefined);
+ assert.match(get('pf-main').src,/174\?size=main$/);
+ get('pf-open').onclick();assert.equal(zoom[1],1);assert.match(zoom[0][1].src,/174\?size=full$/);
+ zoom[2](2);selectors[1].onclick();assert.deepEqual(api.numbers(),[174,3]);
+ get('pf-consult').onclick();
+ const chips=get('contact-form').children[0].children[1];
+ assert.equal(chips.children.length,2);
+ chips.children[0].children[1].onclick();
+ assert.deepEqual(api.numbers(),[3]);assert.deepEqual(JSON.parse(stored),[{n:3,id:'3'}]);assert.deepEqual(api.ids(),['3']);
+});

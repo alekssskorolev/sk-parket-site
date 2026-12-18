@@ -46,3 +46,17 @@ test('MAX uses its own outbox in the lead transaction and rolls back if that wri
 });
 
 test('raw telephone and consent metadata commits in the same transaction as canonical order and idempotency key',async()=>{let metadata,orders=0;const consentAt=new Date('2026-12-10T11:00:00.000Z');const s={describeTable:async()=>{},beginTransaction:async()=>({id:'raw-phone'}),executeQuery:async(q,p,tx)=>{assert.equal(tx.txId,'raw-phone');if(q.includes('INSERT INTO orders')){orders++;assert.equal(p.$phone.value.textValue,'79119876755')}if(q.includes('UPSERT INTO sk_admin_state')&&p.$id.value.textValue==='fixture-phone')metadata=JSON.parse(p.$payload.value.textValue);return {resultSets:[]}},commitTransaction:async()=>{},rollbackTransaction:async()=>{}};const storage=createAdminStorage(async()=>({tableClient:{withSession:fn=>fn(s)}}),seed);await storage.insertLeadOnce({id:'fixture-phone',created:consentAt,name:'Fixture',phone:'79119876755',rawPhone:'+7 (911)987-67-55',comment:'',estimate:null,consent:true,consentAt,consentVersion:'skparket-pd-v4'},'phone-request','canonical-hash',Date.now()+86400000);assert.equal(orders,1);assert.equal(metadata.rawPhone,'+7 (911)987-67-55');assert.equal(metadata.revision,0);assert.equal(metadata.consent,true);assert.equal(metadata.consentAt,'2026-12-10T11:00:00.000Z');assert.equal(metadata.consentVersion,'skparket-pd-v4')});
+test('gallery snapshot stays with order metadata, messenger job only needs numbers',async()=>{
+ let metadata,job;
+ const works=[{n:174,id:'ee25f43f-5549-4170-8851-9b1ec2bd45b2',title:'Дуб'}];
+ const session={describeTable:async()=>{},beginTransaction:async()=>({id:'selected'}),commitTransaction:async()=>{},rollbackTransaction:async()=>{},
+  executeQuery:async(q,p,tx)=>{
+   assert.equal(tx.txId,'selected');
+   if(q.includes('UPSERT INTO sk_admin_state')&&p.$id.value.textValue==='fixture-works')metadata=JSON.parse(p.$payload.value.textValue);
+   if(q.includes('UPSERT INTO sk_max_outbox'))job=JSON.parse(p.$payload.value.textValue);
+   return {resultSets:[]};
+  }};
+ const storage=createAdminStorage(async()=>({tableClient:{withSession:fn=>fn(session)}}),seed);
+ await storage.insertLeadOnce({id:'fixture-works',created:new Date(),name:'Fixture',phone:'70000000000',comment:'',estimate:null,consentVersion:'fixture',works},'fixture-request','hash',Date.now()+86400000,'max',true);
+ assert.deepEqual(metadata.works,works);assert.deepEqual(job.workNumbers,[174]);assert.equal(job.works,undefined);
+});
