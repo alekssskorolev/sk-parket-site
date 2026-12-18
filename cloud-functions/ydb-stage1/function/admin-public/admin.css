@@ -126,7 +126,9 @@ table.price-sync-table th:nth-child(5){width:19%}
 
 /* Portfolio */
 .port-import{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px;background:white;border:1px solid var(--line);border-radius:10px}
-.port-import p{flex-basis:100%;margin:0}
+.port-import p{flex-basis:100%;margin:0;white-space:pre-line;overflow-wrap:anywhere}
+.port-issues{flex-basis:100%;max-height:8em;overflow:auto;color:#97360d}
+.port-issues:empty{display:none}
 .port-import button{padding:9px 11px}
 .port-tools,.port-tabs,.port-cats label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .port-tools{position:sticky;top:0;z-index:2;background:#f4f6f8;padding:10px 0}

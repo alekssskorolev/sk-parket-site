@@ -34,13 +34,20 @@ test('crawl files are reproducible and contain only the published commercial can
 test('published portfolio is generated from public snapshots',()=>{
  const html=read('docs/index.html'),g=JSON.parse(read('public/content/gallery.json')),p=JSON.parse(read('public/content/prices.json'));
  assert.equal((html.match(/data-gallery-id=/g)||[]).length,g.items.length);
- assert.equal(g.items.length,21);
+ assert.equal(g.items.length,4);
+ const works=html.split('id="works"')[1].split('</section>')[0];
+ assert.doesNotMatch(works,/до *\/ *после|До —|После —|works-comparison/i);
+ const fallback=JSON.parse(works.split('<script id="pf-fallback" type="application/json">')[1].split('</script>')[0]);
+ const legacy=JSON.parse(works.split('<script id="pf-legacy" type="application/json">')[1].split('</script>')[0]);
+ assert.deepEqual(fallback.map(x=>legacy[x.after.split('/').pop()][0]),[9004,9028,9014,9010]);
+ assert.deepEqual(fallback.map(x=>x.after),Object.keys(JSON.parse(read('public/content/gallery-images.json'))));
+ assert.ok(fallback.every(x=>x.mode==='single'&&!x.before));
  for(const x of g.items){assert.ok(html.includes(x.id));assert.ok(html.includes(x.title));}
  assert.doesNotMatch(html,/Здесь будет фото|data:image\//);
  assert.doesNotMatch(html,/published-rates|Как складывается стоимость/);
  const configKeys=Object.keys(p).sort();
  assert.deepEqual(configKeys,['config','fetchedAt','source','updated','version']);
- assert.equal(g.items.filter(x=>!x.description).length,8);
+ assert.equal(g.items.filter(x=>!x.description).length,4);
 });
 
 test('minimal business schema matches visible contacts and introduces no unsupported business claims',()=>{

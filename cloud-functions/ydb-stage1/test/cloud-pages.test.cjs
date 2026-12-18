@@ -36,6 +36,11 @@ test('admin supports drafts, visibility, bulk uploads and category ordering',()=
  assert.doesNotMatch(js,/Плитка работ|Карусель/);
 });
 
-test('tile section uses the requested geometric heading',()=>{const html=read('docs/index.html');assert.ok(html.includes('<h3>Геометрические рисунки</h3>'));assert.ok(!html.includes('<h3>Реальные работы</h3>'))});
+test('no-JS gallery has one heading for all four finished floors',()=>{
+ const works=read('docs/index.html').split('id="works"')[1].split('<noscript>')[1].split('</noscript>')[0];
+ assert.ok(works.startsWith('<h2>Наши работы</h2>'));
+ assert.doesNotMatch(works,/Геометрические рисунки|Реальные работы|до \/ после/i);
+ assert.equal((works.match(/class="pair photo-pair photo-single"/g)||[]).length,4);
+});
 
 test('approved hero keeps the four original benefits and existing work CTA',()=>{const html=read('docs/index.html'),facts=html.match(/<ul class="facts">([\s\S]*?)<\/ul>/)[1];assert.deepEqual([...facts.matchAll(/<li>(.*?)<\/li>/g)].map(x=>x[1]),['Опыт 25 лет','Работаем по договору','Оплата по этапам','Гарантия 3 года']);assert.ok(html.includes('>Получить консультацию</button>'));assert.ok(!html.includes('>Обсудить укладку</button>'));assert.ok(read('docs/limestone.css').includes('.hero .facts{display:flex;'));assert.ok(read('docs/limestone.css').includes('.hero .facts{grid-template-columns:1fr 1fr;'))});

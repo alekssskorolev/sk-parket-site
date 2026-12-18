@@ -80,13 +80,20 @@ for(const offline of [false,true])test('legacy filters, selection and unknown ph
  const html=read('docs/index.html');
  for(const id of ['pf-fallback','pf-legacy'])get(id).textContent=html.split('<script id="'+id+'" type="application/json">')[1].split('</script>')[0];
  const lookup=JSON.parse(get('pf-legacy').textContent);
- const items=JSON.parse(read('public/content/gallery.json')).items;
+ const items=Object.keys(lookup).map(id=>({title:'Паркет',mode:'single',after:{path:'/api/gallery/images/'+id}}));
+ items[0].before=items[0].after;
+ items[0].after={path:'/api/gallery/images/00000000-0000-0000-0000-000000000000'};
+ items[0].mode='pair';
  api.mount(offline?undefined:{configured:true,items});
  const tabs=get('pf-tabs'),rail=get('pf-rail');
  assert.equal(tabs.hidden,false);
- assert.equal(rail.children.length,34);
- assert.equal(tabs.children[0].children[0].textContent,' · 34');
+ assert.equal(rail.children.length,offline?4:35);
+ assert.equal(tabs.children[0].children[0].textContent,offline?' · 4':' · 35');
  if(offline){
+  for(const [index,tile] of rail.children.entries()){
+   tile.onclick();
+   assert.equal(get('pf-number').textContent,'№ '+(100+index));
+  }
   assert.ok(selectors.every(button=>button.hidden));
   selectors[0].onclick();
   assert.deepEqual(api.ids(),[]);
@@ -103,7 +110,7 @@ for(const offline of [false,true])test('legacy filters, selection and unknown ph
  const tab=tabs.children.find(el=>el.dataset.name===category);
  tab.onclick();
  assert.equal(tab.children[0].textContent,' · '+rail.children.length);
- assert.ok(rail.children.length>0&&rail.children.length<34);
+ assert.ok(rail.children.length>0&&rail.children.length<35);
  assert.equal(selectors[0]['aria-pressed'],true);
  assert.equal(get('pf-total').textContent,1);
 });

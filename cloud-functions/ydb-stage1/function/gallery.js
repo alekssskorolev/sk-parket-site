@@ -1,8 +1,8 @@
 'use strict';
 const legacyWorks=require('./admin-public/legacy-works.json');
 const archive=require('./admin-public/portfolio-catalog.json');
-// Keep original photo numbers stable even after reducing the curated collection.
-const lastReserved=621;
+// New uploads follow the contiguous curated set. Numbers never depend on sorting.
+const lastReserved=archive.length;
 const {randomUUID}=require('node:crypto');
 let sharp;function imageEngine(){if(!sharp){sharp=require('sharp');sharp.cache({memory:16,files:0,items:32});sharp.concurrency(1)}return sharp}
 const ID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -82,39 +82,55 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
  const invalid=()=>fail(422,'Проверьте номера, фотографии, названия и порядок работ');
  const digest=b=>require('node:crypto').createHash('sha256').update(b).digest('hex');
  function mediaKey(h){return [h.slice(0,8),h.slice(8,12),'4'+h.slice(13,16),'b'+h.slice(17,20),h.slice(20,32)].join('-')}
- async function uploadWork({hash,data,index,count}){
+ async function uploadWork(payload){
+  let stage='проверка файла';
+  try{return await processWork(payload,name=>{stage=name})}
+  catch(e){
+   if(e.publicError)throw e;
+   fail(503,'Не удалось завершить этап «'+stage+'». Повторите загрузку.');
+  }
+ }
+ async function processWork({hash,data,index,count},step){
+  step('проверка лимита');
   if(!ready())fail(503,'Хранилище недоступно');
   if(typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash)||!Number.isInteger(count)||count<1||count>10||
     !Number.isInteger(index)||index<0||index>=count||typeof data!=='string'||!data.length||data.length>1600000||!/^[a-zA-Z0-9+/]+={0,2}$/.test(data))invalid();
   if(limits&&!await limits.limit('portfolio-parts',2500,3600000,now()))fail(429,'Слишком много загрузок');
+  step('проверка сохранённой фотографии');
   const id=mediaKey(hash),existing=await storage.media(id);
   if(existing){
    if(existing.portfolio&&existing.hash===hash&&existing.status==='ready')return {id,duplicate:true};
    fail(409,'Фотография уже обрабатывается');
   }
+  step('запись части');
   const bytes=Buffer.from(data,'base64');
   if(index<count-1){
    await objects.put(id,bytes,'part'+index);
    return {part:index};
   }
+  step('сборка оригинала');
   const chunks=[];
   for(let i=0;i<index;i++)chunks.push(await objects.get(id,'part'+i));
   const original=index?Buffer.concat([...chunks,bytes]):bytes;
   if(digest(original)!==hash)fail(422,'Не совпадает контрольная сумма файла');
+  step('чтение оригинала');
   const input=imageEngine()(original,{limitInputPixels:24000000,failOn:'error'});
   const meta=await input.metadata().catch(invalid);
   if(!['jpeg','webp','png'].includes(meta.format)||meta.pages>1||Math.min(meta.width,meta.height)<200)invalid();
   const variants=[];
   for(const [key,size,q] of [['full',2048,87],['main',1200,84],['thumb',320,79],['mail',540,83]]){
+   step('создание копии '+size+' пикселей');
    const image=input.clone().rotate().resize(size,size,{fit:'inside',withoutEnlargement:true}).flatten({background:'white'});
-   let result=await (key==='mail'?image.jpeg({quality:q}):image.webp({quality:q})).toBuffer({resolveWithObject:true});
+   let result=await (key==='mail'?image.jpeg({quality:q}):image.webp({quality:q,effort:2})).toBuffer({resolveWithObject:true});
    if(result.data.length>1800000)result=await image.webp({quality:72}).toBuffer({resolveWithObject:true});
    if(result.data.length>1800000)fail(413,'Фото слишком сложное');
    variants.push({key,...result});
   }
+  step('сохранение фотографий');
   await objects.put(id,original,'original');
   await Promise.all(variants.map(v=>objects.put(id,v.data,v.key)));
   const {width,height}=variants[0].info;
+  step('сохранение в каталоге');
   await storage.createMedia({id,status:'ready',portfolio:true,hash,format:meta.format,width,height,bytes:original.length,created:now()});
   await Promise.all(chunks.map((_,i)=>objects.delete(id,'part'+i).catch(()=>{})));
   return {id};
@@ -127,6 +143,16 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
  function check(s,revision){if(s.revision!==revision)fail(409,'Галерея изменена в другой вкладке. Обновите страницу.')}
  function retire(s,ref){
   if(ref&&ref!==s.portfolioRef&&ref!==s.liveWorksRef)(s.retiredCatalogs??=[]).push({ref,after:now()+3600000});
+ }
+ async function assemble(revision){
+  const before=await storage.state();check(before,revision);
+  if(before.liveWorksRef)fail(409,'Подборка уже опубликована');
+  const rows=await catalog();
+  if(rows.some(x=>!x.id))fail(422,'В хранилище ещё нет всех фотографий подборки');
+  const items=rows.map(({id,n,title,cat})=>({id,n,title,cats:[cat],hidden:false}));
+  const orders=Object.fromEntries(categories.map(c=>[c,items.filter(x=>x.cats.includes(c)).map(x=>x.n)]));
+  // Only the predefined complete set may replace the pre-launch draft.
+  return commitWorks(revision,{items,orders,next:lastReserved+1},true);
  }
  async function saveWorks(revision,p){
   if(!Array.isArray(p?.items)||p.items.length>1500||!p.orders||Object.keys(p.orders).some(c=>!categories.includes(c)))invalid();
@@ -148,9 +174,10 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
   for(const x of items){
    if(x.n<=lastReserved&&!previousNumbers.has(x.n)&&reserved.get(x.n)!==x.id)invalid();
   }
-  const manual=items.filter(x=>x.n>lastReserved);
-  const next=lastReserved+manual.length+1;
-  if(manual.some(x=>x.n>=next))invalid();
+  const firstFree=Math.max(lastReserved+1,old.next);
+  const additional=items.filter(x=>!previousNumbers.has(x.n)&&x.n>lastReserved);
+  const next=firstFree+additional.length;
+  if(additional.some(x=>x.n<firstFree||x.n>=next))invalid();
   const orders={};
   for(const cat of categories){
    const wanted=new Set(items.filter(x=>x.cats.includes(cat)).map(x=>x.n)),order=p.orders[cat]??[];
@@ -162,13 +189,19 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
   const added=[...ids].filter(id=>!unchanged.has(id));
   const media=await storage.mediaMany(added);
   if(media.length!==added.length||media.some(m=>!m.portfolio||m.status!=='ready'))invalid();
-  const ref=makeId(),payload=Buffer.from(JSON.stringify({items,orders,next}));
+  return commitWorks(revision,{items,orders,next});
+ }
+ async function commitWorks(revision,portfolio,initial=false){
+  const ref=makeId(),payload=Buffer.from(JSON.stringify(portfolio));
   await objects.put(ref,payload,'catalog');
   try{
    await storage.mutate(async s=>{
     check(s,revision);
     const previous=s.portfolioRef;
-    s.portfolioRef=ref;s.revision++;retire(s,previous);
+    if(initial&&s.liveWorksRef)fail(409,'Подборка уже опубликована');
+    if(initial&&previous&&!s.preLaunchRef)s.preLaunchRef=previous;
+    s.portfolioRef=ref;s.revision++;
+    if(previous!==s.preLaunchRef)retire(s,previous);
    });
   }catch(e){
    // A transport failure can mean commit succeeded. Only discard a proven conflict.
@@ -245,7 +278,7 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
    const key=['thumb','main','full','mail'].includes(size)?size:'main';
    return {data:await objects.get(id,key),type:key==='mail'?'image/jpeg':'image/webp'};
   }
-  if(!heroImages.includes(id)&&!s.published?.items.some(x=>x.visible&&((x.mode!=='single'&&x.before===id)||x.after===id)))fail(404,'Фотография не найдена')}
+  if(!heroImages.includes(id)&&(s.liveWorksRef||!s.published?.items.some(x=>x.visible&&((x.mode!=='single'&&x.before===id)||x.after===id))))fail(404,'Фотография не найдена')}
   const m=await storage.media(id);if(!m||m.status!=='ready')fail(404,'Фотография не найдена');const key=m.portfolio?(['thumb','main','full','mail'].includes(size)?size:'main'):undefined;
   return {data:await objects.get(id,key),width:m.width,height:m.height,...(key==='mail'?{type:'image/jpeg'}:{})};
  }
@@ -260,6 +293,6 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
    if(ref)p.retiredCatalogs=p.retiredCatalogs.filter(x=>x.ref!==ref);
   });
  }
- return {ready,state,save,publish,upload,remove,manifest,image,cleanup,selected,readPreview,catalog,uploadWork,saveWorks,publishWorks};
+ return {ready,state,save,publish,upload,remove,manifest,image,cleanup,selected,readPreview,catalog,assemble,uploadWork,saveWorks,publishWorks};
 }
 module.exports={createGallery,createObjectStore,convertImage,ID};

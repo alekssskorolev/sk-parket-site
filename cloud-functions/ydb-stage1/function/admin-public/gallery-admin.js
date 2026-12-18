@@ -18,14 +18,14 @@ function pickArchive(folder){
  return new Promise((resolve,reject)=>{
   const input=document.createElement('input');
   input.type='file';input.multiple=true;if(folder)input.webkitdirectory=true;
-  else input.accept='image/jpeg,.jpg,.jpeg';
+  else input.accept='image/jpeg,image/webp,.jpg,.jpeg,.webp';
   input.oncancel=()=>reject(Error('Импорт отменён'));
   input.onchange=()=>resolve([...input.files]);
   input.click();
  });
 }
 export function createGalleryAdmin({api,toast}){
- let report,root,state,items,orders,next,status,active=ALL,dirty=false,busy=false,dragged;
+ let issues=[],log,summary,report,root,state,items,orders,next,status,active=ALL,dirty=false,busy=false,dragged;
  function load(data){
   const p=data.portfolio;
   items=p.items;
@@ -51,13 +51,35 @@ export function createGalleryAdmin({api,toast}){
   load(await api(BASE+'/publish','POST',{revision:state.revision,portfolio:true}));
   toast('Примеры работ опубликованы');
  }
- async function archive(folder){
-  report='';
+ async function archive(folder,assemble=false){
   const files=await pickArchive(folder);
-  const {importArchive}=await uploads();
-  const result=await importArchive({files,api,draft:state,onProgress:message=>{status.textContent=message}});
+  report='';
+  issues=[];
+  log.replaceChildren();
+  summary?.remove();
+  try{
+   const {importArchive}=await uploads();
+   const result=await importArchive({files,api,draft:state,assemble,
+    onProgress:message=>{status.textContent=message},
+    onIssue:message=>{
+     issues.push(message);
+     log.append(node('p',message));
+     log.scrollTop=log.scrollHeight;
+    }
+   });
+   summarize(result,assemble);
+  }catch(e){
+   report=e.message;
+   toast(report.split('\n')[0],true);
+  }
+ }
+ function summarize(result,assemble){
   const {data,added,existing,unmatched,repeated}=result;
   if(data){load(data);active=ALL}
+  if(assemble){
+   report='В черновике 103 работы. Проверьте их перед публикацией.';
+   return;
+  }
   report=[
    'Добавлено в черновик: '+added+'.',
    existing&&'Фото или номер уже есть: '+existing+'.',
@@ -193,8 +215,15 @@ export function createGalleryAdmin({api,toast}){
    files.disabled=folder.disabled=dirty;
    panel.append(node('strong','Загрузить подборку'),files,folder);
    panel.append(node('p',dirty?'Перед импортом сохраните изменения.':'Выберите папку «Для сайта — выжимка 100» или отдельные фотографии из неё. Категории определятся автоматически. Можно загружать частями. Проверочные копии и повторы пропускаются.','muted'));
+   if(!state.liveWorksRef&&!dirty){
+    panel.append(button('Собрать 103 работы',()=>run(()=>archive(true,true)),''),
+     node('p','Выберите подготовленную папку с 99 оригиналами и 4 фото WebP. Сборка заменит весь черновик. Оставьте вкладку открытой. После сбоя выберите папку снова.','muted'));
+   }
+   log=node('div',undefined,'port-issues');
+   for(const issue of issues)log.append(node('p',issue));
+   panel.append(log);
    if(report){
-    const summary=node('p',report);
+    summary=node('p',report);
     summary.setAttribute('role','status');
     panel.append(summary);
    }

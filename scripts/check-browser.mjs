@@ -109,8 +109,8 @@ try{
    await routeCandidate(mobile);await mobile.route(/mc\.yandex\.(ru|com)/,r=>r.abort());
    const p=await mobile.newPage();await p.goto(url,{waitUntil:'domcontentloaded'});
    await p.locator('#works').scrollIntoViewIfNeeded();
-   const image=p.locator('#works-track .photo-cell img').first();
-   await image.waitFor();await p.waitForFunction(()=>document.querySelector('#works-track img')?.naturalWidth>0);
+   const image=p.locator('#real-works-grid .photo-cell img').first();
+   await image.waitFor();await p.waitForFunction(()=>document.querySelector('#real-works-grid img')?.naturalWidth>0);
    choices.push(await image.evaluate(e=>({dpr:devicePixelRatio,cssWidth:e.getBoundingClientRect().width,currentSrc:e.currentSrc,srcset:e.srcset})));
    await mobile.close();
   }
@@ -118,8 +118,8 @@ try{
   const snapshot=await browser.newContext({javaScriptEnabled:false,viewport:{width:390,height:900}});
   await routeCandidate(snapshot);await snapshot.route(/mc\.yandex\.(ru|com)/,r=>r.abort());
   const nojs=await snapshot.newPage();await nojs.goto(url,{waitUntil:'domcontentloaded'});
-  assert.equal(await nojs.locator('#works .gallery-has-photos').count(),21);
-  assert.equal(await nojs.locator('#works .gallery-has-photos img').count(),34);
+  assert.equal(await nojs.locator('#works .gallery-has-photos').count(),4);
+  assert.equal(await nojs.locator('#works .gallery-has-photos img').count(),4);
   const staticPriceSection=await nojs.locator('#published-rates').count()>0;
   if(candidate||!process.argv[4])assert.equal(staticPriceSection,false);
   assert.doesNotMatch(await nojs.locator('#works').textContent(),/Здесь будет фото/);
@@ -131,9 +131,11 @@ try{
   const offline=await failed.newPage();await offline.goto(url,{waitUntil:'domcontentloaded'});
   await offline.waitForFunction(()=>document.querySelector('#price')?.textContent==='Расчёт недоступен');
   await offline.locator('#pf-open').waitFor();
-  assert.equal(await offline.locator('#pf-rail button').count(),34);
+  assert.equal(await offline.locator('#pf-rail button').count(),4);
+  assert.equal(await offline.locator('#pf-number').textContent(),'№ 100');
   assert.ok(await offline.locator('#portfolio .pf-select').isHidden());
-  assert.equal(await offline.locator('#pf-tabs button').first().textContent(),'Все · 34');
+  assert.equal(await offline.locator('#pf-tabs button').first().textContent(),'Все · 4');
+  assert.deepEqual(await offline.locator('#pf-tabs button').allTextContents(),['Все · 4','Ёлка · 2','Разбежка · 1','Шашка · 1']);
   const filter=offline.locator('#pf-tabs button').nth(1);
   await filter.click();
   assert.equal(await offline.locator('#pf-rail button').count(),Number((await filter.textContent()).split(' · ')[1]));
@@ -142,7 +144,7 @@ try{
   assert.ok((await offline.locator('#price-sub').textContent()).includes('+7 911 798-23-06'));
   writeFileSync(out+'/api-failure.html',await offline.content());await offline.screenshot({path:out+'/api-failure.png',fullPage:true});await failed.close();
   writeFileSync(out+'/image-choices.json',JSON.stringify(choices,null,2));
-  console.log(JSON.stringify({noJavaScript:{cards:21,images:34,staticPriceSection},apiFailure:{tiles:34,estimateDisabled:true},responsiveChoices:choices}));
+  console.log(JSON.stringify({noJavaScript:{cards:4,images:4,staticPriceSection},apiFailure:{tiles:4,estimateDisabled:true},responsiveChoices:choices}));
  }
 
  writeFileSync(out+'/dom.html',await page.content());

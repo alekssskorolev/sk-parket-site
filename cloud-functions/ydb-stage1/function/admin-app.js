@@ -77,7 +77,7 @@ function createAdminHandler({storage,telegram,max,email,gallery,hero,priceSync,e
     }
     if(!gallery)fail(503,'Галерея пока не настроена');
     if(route==='/api/admin/gallery'&&method==='GET')return reply(200,event.queryStringParameters?.view==='catalog'?await gallery.catalog():await gallery.state());
-    if(route==='/api/admin/gallery'&&method==='PUT'){const b=json(950000);if(b.portfolio)return reply(200,await gallery.saveWorks(b.revision,b.portfolio));return reply(200,await gallery.save(b.revision,b.items))}
+    if(route==='/api/admin/gallery'&&method==='PUT'){const b=json(950000);if(b.assemble===true)return reply(200,await gallery.assemble(b.revision));if(b.portfolio)return reply(200,await gallery.saveWorks(b.revision,b.portfolio));return reply(200,await gallery.save(b.revision,b.items))}
     if(route==='/api/admin/gallery/publish'&&method==='POST'){const b=json(1024);if(b.portfolio===true)return reply(200,await gallery.publishWorks(b.revision));return reply(200,await gallery.publish(b.revision))}
     if(route==='/api/admin/gallery/media'&&method==='POST'){const b=json(2000000);if(b.portfolio===true)return reply(201,await gallery.uploadWork(b));return reply(201,await gallery.upload(b.data,b.heroDevice??null))}
     const photo=route.match(/^\/api\/admin\/gallery\/media\/([a-f0-9-]{36})$/);

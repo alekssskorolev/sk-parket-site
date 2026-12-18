@@ -42,7 +42,8 @@ function legacy(items,selectable=true){
    const variant=galleryImages[path],url=API_ORIGIN+path;
    const title=(item.mode==='single'?'':key==='before'?'До — ':'После — ')+item.title;
    const note=item.kind==='visualization'?'Визуализация варианта укладки':'';
-   const label=[n?'№ '+n:'',note].filter(Boolean).join(' · ');
+   const number=selectable?n:item.n;
+   const label=[number?'№ '+number:'',note].filter(Boolean).join(' · ');
    photos.push({id,n:selectable?n:undefined,cats,label,title,alt:label?label+' · '+title:title,
     thumb:variant?.webp.split(' ')[0]||url,main:variant?.src||url,src:variant?.full||url});
   }
