@@ -42,8 +42,16 @@ try{
   assert.notEqual(price20,price40);assert.match(price40,/₽/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), 'Overflow at '+width);
   if(!baseline&&width>740){
-   const stage=await page.locator('#pf-main').boundingBox(),tile=await page.locator('#pf-rail img').first().boundingBox();
-   assert.ok(Math.abs(stage.y-tile.y)<1,'Gallery top edges at '+width);
+   const [stageTop,tileTop]=await page.evaluate(async()=>{
+    await document.fonts.ready;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    return ['#pf-main','#pf-rail img'].map(selector=>{
+     const rect=document.querySelector(selector).getBoundingClientRect();
+     if(!rect.width||!rect.height)throw Error('Missing gallery dimensions for '+selector);
+     return rect.top;
+    });
+   });
+   assert.ok(Math.abs(stageTop-tileTop)<1,'Gallery top edges at '+width+' (stage '+stageTop+', tile '+tileTop+')');
   }
   checks.push({width,price20,price40,overflow:false});
  }
