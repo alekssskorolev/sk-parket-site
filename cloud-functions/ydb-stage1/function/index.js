@@ -23,7 +23,7 @@ module.exports.handler=async function(event={},context){
   const hero=createHero({storage:galleryStorage,gallery});
   const telegram=createTelegram({storage:adminStorage});
   const max=createMax({storage:adminStorage});
-  const email=createEmail({storage:adminStorage,readPreview:(id,signal)=>objects.get(id,'mail',signal)});
+  const email=createEmail({storage:adminStorage,readPreview:gallery.readPreview});
   const notifications=max.ready()?{ready:max.ready,flush:max.flush}:telegram;
   const legacy=createHandler({storage:raw,...engine});
   const admin=createAdminHandler({storage:adminStorage,telegram,max,email,gallery,hero,priceSync,...engine});

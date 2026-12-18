@@ -1,7 +1,7 @@
 import {galleryImages} from './image-manifest.js';
 import {API_ORIGIN} from './api.js';
 
-const categories=['Все','Ёлка','Разбежка','Шашка','Плетёнка','Геометрия','Художественный паркет','Розетки','Фризы и детали'];
+const categories=['Все','Ёлка','Разбежка','Шашка','Плетёнка','Интерьеры','Геометрия','Розетки','Панно','Фризы и детали'];
 const storageKey='skparket:chosen-works';
 const $=id=>document.getElementById(id);
 function node(tag,text){
@@ -31,19 +31,23 @@ export function groupsFor({items,orders={}}){
  return groups;
 }
 
-function legacy(items){
+function legacy(items,selectable=true){
+ const lookup=JSON.parse($('pf-legacy')?.textContent||'{}');
  const photos=[];
  for(const item of items){
   for(const key of ['before','after']){
    const path=item[key]?.path||item[key];
    if(!/^\/api\/gallery\/images\/[a-f0-9-]{36}$/i.test(path))continue;
+   const id=path.split('/').pop(),[n,...cats]=lookup[id]||[];
    const variant=galleryImages[path],url=API_ORIGIN+path;
    const title=(item.mode==='single'?'':key==='before'?'До — ':'После — ')+item.title;
-   photos.push({title,alt:title,thumb:variant?.webp.split(' ')[0]||url,main:variant?.src||url,src:variant?.full||url,
-    cats:item.kind==='visualization'?['Визуализация варианта укладки']:[]});
+   const note=item.kind==='visualization'?'Визуализация варианта укладки':'';
+   const label=[n?'№ '+n:'',note].filter(Boolean).join(' · ');
+   photos.push({id,n:selectable?n:undefined,cats,label,title,alt:label?label+' · '+title:title,
+    thumb:variant?.webp.split(' ')[0]||url,main:variant?.src||url,src:variant?.full||url});
   }
  }
- return new Map([['Все',photos]]);
+ return groupsFor({items:photos});
 }
 
 function reveal(row,box){
@@ -134,7 +138,7 @@ export function createPortfolio({zoom,consult,changed,busy}){
   main.alt=item.alt;
   if(visible&&main.getAttribute('src')!==item.main)main.src=item.main;
   $('pf-title').textContent=item.title;
-  $('pf-number').textContent=item.n?'№ '+item.n:item.cats.join(' ');
+  $('pf-number').textContent=item.label??('№ '+item.n);
   const tile=rail.children[index];
   tile.setAttribute('aria-current','true');
   reveal(tile,rail);update();
@@ -146,8 +150,6 @@ export function createPortfolio({zoom,consult,changed,busy}){
    tab.setAttribute('aria-pressed',active);
    if(active)reveal(tab,tabs);
   }
-  $('pf-name').textContent=name==='Все'?'Все работы':name;
-  $('pf-count').textContent=photos.length+' фото';
   $('pf-prev').hidden=$('pf-next').hidden=photos.length<2;
   observer.disconnect();
   rail.replaceChildren(...photos.map((photo,i)=>{
@@ -180,7 +182,7 @@ export function createPortfolio({zoom,consult,changed,busy}){
  new ResizeObserver(()=>{if(photos?.length)reveal(rail.children[index],rail)}).observe(rail);
  function mount(g){
   const portfolio=g?.portfolio;
-  const fallback=()=>legacy(JSON.parse($('pf-fallback').textContent));
+  const fallback=()=>legacy(JSON.parse($('pf-fallback').textContent),false);
   if(portfolio?.items?.length){
    const items=portfolio.items.map(x=>{
     const url=API_ORIGIN+'/api/gallery/images/'+encodeURIComponent(x.id)+'?size=';
@@ -188,17 +190,17 @@ export function createPortfolio({zoom,consult,changed,busy}){
     return {...x,thumb:url+'thumb',main:url+'main',src:url+'full',alt:title};
    });
    groups=groupsFor({...portfolio,items});
-   byNumber=new Map(items.map(item=>[item.n,item]));
-   try{chosen=new Set(JSON.parse(localStorage.getItem(storageKey)).filter(x=>x&&byNumber.has(x.n)&&byNumber.get(x.n).id===x.id).map(x=>x.n).slice(0,50))}catch{}
   }else groups=g?.configured?legacy(g.items):fallback();
+  byNumber=new Map(groups.get('Все').filter(item=>item.n).map(item=>[item.n,item]));
+  try{chosen=new Set(JSON.parse(localStorage.getItem(storageKey)).filter(x=>x&&byNumber.has(x.n)&&byNumber.get(x.n).id===x.id).map(x=>x.n).slice(0,50))}catch{}
   if(!groups.get('Все').length){
    $('works').hidden=true;
    document.querySelectorAll('a[href="#works"]').forEach(a=>a.hidden=true);
    return;
   }
   $('portfolio').hidden=false;
-  $('pf-total').parentElement.hidden=!byNumber;
-  tabs.hidden=!byNumber;
+  $('pf-total').parentElement.hidden=!byNumber.size;
+  tabs.hidden=groups.size<2;
   for(const [name,list] of groups){
    const tab=button(name,()=>category(name));
    tab.dataset.name=name;tab.append(node('small',' · '+list.length));tabs.append(tab);

@@ -1,4 +1,8 @@
 'use strict';
+const legacyWorks=require('./admin-public/legacy-works.json');
+const archive=require('./admin-public/portfolio-catalog.json');
+// Keep original photo numbers stable even after reducing the curated collection.
+const lastReserved=621;
 const {randomUUID}=require('node:crypto');
 let sharp;function imageEngine(){if(!sharp){sharp=require('sharp');sharp.cache({memory:16,files:0,items:32});sharp.concurrency(1)}return sharp}
 const ID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -35,7 +39,7 @@ async function convertImage(data,device=null){
 function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.now(),makeId=randomUUID}){
  const ready=()=>objects.ready();
   // Portfolio media are immutable. Replacing a picture changes the draft reference only.
- const categories=['Ёлка','Разбежка','Шашка','Плетёнка','Геометрия','Художественный паркет','Розетки','Фризы и детали'];
+ const categories=['Ёлка','Разбежка','Шашка','Плетёнка','Интерьеры','Геометрия','Розетки','Панно','Фризы и детали'];
  // Immutable snapshots live next to the photos. YDB commits only the active
  // references so thumbnail requests and hero updates never read/write a huge row.
  const snapshots=new Map();
@@ -43,7 +47,17 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
   if(!ref)return blank();
   if(!snapshots.has(ref)){
    if(snapshots.size>=3)snapshots.delete(snapshots.keys().next().value);
-   const request=objects.get(ref,'catalog').then(b=>JSON.parse(b.toString('utf8')));
+   const request=objects.get(ref,'catalog').then(b=>{
+    const data=JSON.parse(b.toString('utf8'));
+    const previous='Художественный паркет';
+    if(data.orders[previous]){
+     for(const item of data.items)item.cats=[...new Set(item.cats.map(c=>c===previous?'Панно':c))];
+     data.orders['Панно']=[...new Set([...(data.orders['Панно']||[]),...data.orders[previous]])];
+     delete data.orders[previous];
+    }
+    for(const c of categories)data.orders[c]??=[];
+    return data;
+   });
    snapshots.set(ref,request);
    request.catch(()=>snapshots.delete(ref));
   }
@@ -64,7 +78,7 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
   }
   return visibility.value;
  }
- const blank=()=>({items:[],orders:Object.fromEntries(categories.map(c=>[c,[]])),next:1});
+ const blank=()=>({items:[],orders:Object.fromEntries(categories.map(c=>[c,[]])),next:lastReserved+1});
  const invalid=()=>fail(422,'Проверьте номера, фотографии, названия и порядок работ');
  const digest=b=>require('node:crypto').createHash('sha256').update(b).digest('hex');
  function mediaKey(h){return [h.slice(0,8),h.slice(8,12),'4'+h.slice(13,16),'b'+h.slice(17,20),h.slice(20,32)].join('-')}
@@ -106,7 +120,7 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
   return {id};
  }
  async function catalog(){
-  const rows=require('./admin-public/portfolio-catalog.json');
+  const rows=archive;
   const known=new Map((await storage.mediaMany(rows.map(([h])=>mediaKey(h)))).filter(m=>m.portfolio&&m.status==='ready').map(m=>[m.hash,m.id]));
   return rows.map(([hash,n,cat,title])=>({hash,n,cat,title,id:known.get(hash)}));
  }
@@ -127,8 +141,16 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
    return {n:x.n,id:x.id,title:x.title.trim(),cats:x.cats,hidden:x.hidden};
   });
   if(old.items.some(x=>!numbers.has(x.n)))fail(422,'Скройте работу вместо удаления');
-  const next=1+Math.max(0,...numbers);
-  if(next!==numbers.size+1)invalid();
+  // Archive numbers stay reserved even when only a handful of files are imported.
+  // Existing slots may be edited or replaced, never reused for a different number.
+  const previousNumbers=new Set(old.items.map(x=>x.n));
+  const reserved=new Map(archive.map(([hash,n])=>[n,mediaKey(hash)]));
+  for(const x of items){
+   if(x.n<=lastReserved&&!previousNumbers.has(x.n)&&reserved.get(x.n)!==x.id)invalid();
+  }
+  const manual=items.filter(x=>x.n>lastReserved);
+  const next=lastReserved+manual.length+1;
+  if(manual.some(x=>x.n>=next))invalid();
   const orders={};
   for(const cat of categories){
    const wanted=new Set(items.filter(x=>x.cats.includes(cat)).map(x=>x.n)),order=p.orders[cat]??[];
@@ -168,7 +190,19 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
   return state();
  }
  async function selected(numbers){
-  const list=visibleWorks(await snapshot((await storage.state()).liveWorksRef)).items;
+  const s=await storage.state();
+  const list=s.liveWorksRef?visibleWorks(await snapshot(s.liveWorksRef)).items:[];
+  if(!s.liveWorksRef){
+   for(const item of s.published?.items||[]){
+    if(!item.visible)continue;
+    for(const side of item.mode==='single'?['after']:['before','after']){
+     const id=item[side],entry=legacyWorks[id];
+     if(!entry)continue;
+     const prefix=item.mode==='single'?'':side==='before'?'До — ':'После — ';
+     list.push({n:entry[0],id,title:prefix+item.title});
+    }
+   }
+  }
   return numbers.map(n=>{
    const work=list.find(x=>x.n===n);
    if(!work)fail(422,'Выбранная работа недоступна. Обновите страницу.');
@@ -176,7 +210,15 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
   });
  }
 
- async function state(){const s=await storage.state();return {...s,portfolio:await snapshot(s.portfolioRef),ready:ready()}}
+ async function readPreview(id,signal){
+  if(!legacyWorks[id])return objects.get(id,'mail',signal);
+  const source=await objects.get(id,undefined,signal);
+  return imageEngine()(source,{limitInputPixels:16000000}).resize(540,540,{fit:'inside',withoutEnlargement:true}).jpeg({quality:83}).toBuffer();
+ }
+ async function state(){
+  const s=await storage.state(),portfolio=await snapshot(s.portfolioRef);
+  return {...s,portfolio:{...portfolio,next:Math.max(lastReserved+1,portfolio.next)},ready:ready()};
+ }
  async function validate(items,readMedia,complete=false){
   if(!Array.isArray(items)||items.length>50)fail(422,'В галерее может быть до 50 карточек');const ids=new Set(),clean=[];
   for(const x of items){if(!x||!ID.test(x.id)||ids.has(x.id))fail(422,'Неверный идентификатор карточки');ids.add(x.id);
@@ -218,6 +260,6 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
    if(ref)p.retiredCatalogs=p.retiredCatalogs.filter(x=>x.ref!==ref);
   });
  }
- return {ready,state,save,publish,upload,remove,manifest,image,cleanup,selected,catalog,uploadWork,saveWorks,publishWorks};
+ return {ready,state,save,publish,upload,remove,manifest,image,cleanup,selected,readPreview,catalog,uploadWork,saveWorks,publishWorks};
 }
 module.exports={createGallery,createObjectStore,convertImage,ID};

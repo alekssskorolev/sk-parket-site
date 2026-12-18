@@ -1,5 +1,5 @@
 const BASE='/api/admin/gallery', ALL='Все', HIDDEN='Скрытые';
-const categories=['Ёлка','Разбежка','Шашка','Плетёнка','Геометрия','Художественный паркет','Розетки','Фризы и детали'];
+const categories=['Ёлка','Разбежка','Шашка','Плетёнка','Интерьеры','Геометрия','Розетки','Панно','Фризы и детали'];
 const uploads=()=>import('/gallery-admin.js?module=portfolio');
 function node(tag,text,cls){
  const el=document.createElement(tag);
@@ -14,17 +14,18 @@ function button(text,fn,cls='quiet'){
  return b;
 }
 
-function pickArchive(){
+function pickArchive(folder){
  return new Promise((resolve,reject)=>{
   const input=document.createElement('input');
-  input.type='file';input.multiple=true;input.webkitdirectory=true;
+  input.type='file';input.multiple=true;if(folder)input.webkitdirectory=true;
+  else input.accept='image/jpeg,.jpg,.jpeg';
   input.oncancel=()=>reject(Error('Импорт отменён'));
   input.onchange=()=>resolve([...input.files]);
   input.click();
  });
 }
 export function createGalleryAdmin({api,toast}){
- let root,state,items,orders,next,status,active=ALL,dirty=false,busy=false,dragged;
+ let report,root,state,items,orders,next,status,active=ALL,dirty=false,busy=false,dragged;
  function load(data){
   const p=data.portfolio;
   items=p.items;
@@ -50,11 +51,20 @@ export function createGalleryAdmin({api,toast}){
   load(await api(BASE+'/publish','POST',{revision:state.revision,portfolio:true}));
   toast('Примеры работ опубликованы');
  }
- async function archive(){
-  const files=await pickArchive();
+ async function archive(folder){
+  report='';
+  const files=await pickArchive(folder);
   const {importArchive}=await uploads();
-  load(await importArchive({files,api,onProgress:message=>{status.textContent=message}}));
-  toast('Импорт завершён. Проверьте черновик перед публикацией.');
+  const result=await importArchive({files,api,draft:state,onProgress:message=>{status.textContent=message}});
+  const {data,added,existing,unmatched,repeated}=result;
+  if(data){load(data);active=ALL}
+  report=[
+   'Добавлено в черновик: '+added+'.',
+   existing&&'Фото или номер уже есть: '+existing+'.',
+   repeated&&'Повторов в выборе: '+repeated+'.',
+   unmatched&&'Вне подборки или не удалось прочитать: '+unmatched+'. Новые фото загрузите через «+ Добавить фото».',
+   added&&'Проверьте черновик перед публикацией.'
+  ].filter(Boolean).join(' ');
  }
  function assign(item,cats){
   for(const cat of categories){
@@ -176,9 +186,19 @@ export function createGalleryAdmin({api,toast}){
   status=node('p',dirty?'Есть несохранённые изменения':'Черновик сохранён','muted');
   status.setAttribute('role','status');
   tools.append(add);
-  if(!items.length&&!dirty&&state.ready){
-   tools.append(button('Импорт 621 фото',()=>run(archive)));
-   root.append(node('p','Для импорта выберите папку «Фото паркета» с оригиналами и оставьте вкладку открытой. Фото попадут в черновик.','muted'));
+  if(state.ready){
+   const panel=node('div',undefined,'port-import');
+   const files=button('Выбрать файлы',()=>run(()=>archive(false)));
+   const folder=button('Выбрать папку',()=>run(()=>archive(true)));
+   files.disabled=folder.disabled=dirty;
+   panel.append(node('strong','Загрузить подборку'),files,folder);
+   panel.append(node('p',dirty?'Перед импортом сохраните изменения.':'Выберите папку «Для сайта — выжимка 100» или отдельные фотографии из неё. Категории определятся автоматически. Можно загружать частями. Проверочные копии и повторы пропускаются.','muted'));
+   if(report){
+    const summary=node('p',report);
+    summary.setAttribute('role','status');
+    panel.append(summary);
+   }
+   root.append(panel);
   }
   tools.append(status,draft,live);
   root.append(tools);

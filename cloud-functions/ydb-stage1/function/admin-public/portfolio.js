@@ -22,19 +22,30 @@ export async function uploadPhoto(file,api,knownHash){
  }
  throw Error('Нет подтверждения загрузки');
 }
-export async function importArchive({files,api,onProgress}){
- const {revision,portfolio}=await api(base);
- if(portfolio.items.length)throw Error('Галерея уже заполнена. Обновите страницу.');
- const rows=await api(base+'?view=catalog');
- const pending=new Map(rows.filter(r=>!r.id).map(r=>[r.hash,r]));
- for(const file of files){
-  if(!pending.size)break;
-  if(!/\.jpe?g$/i.test(file.name)||file.size>10*chunkSize)continue;
-  const hash=await checksum(file),row=pending.get(hash);
-  if(row){row.file=file;pending.delete(hash)}
-  onProgress('Проверка папки · осталось найти '+pending.size+' из '+rows.length);
+export async function importArchive({files,api,draft,onProgress=()=>{}}){
+ const {revision,portfolio}=draft;
+ const catalog=await api(base+'?view=catalog');
+ const known=new Set(catalog.map(row=>row.hash)),selected=new Map();
+ let unmatched=0,repeated=0,existing=0;
+ const candidates=files.filter(file=>!/(^|\/)Проверка_до_и_после(\/|$)/iu.test(file.webkitRelativePath||'')&&!/(?:_ДО|_ПОСЛЕ)(?:_|\.)/iu.test(file.name));
+ for(const [index,file] of candidates.entries()){
+  onProgress('Проверка файлов · '+(index+1)+' из '+candidates.length);
+  if(!file.size||file.size>10*chunkSize){unmatched++;continue}
+  let hash;
+  try{hash=await checksum(file)}
+  catch(e){if(e.name==='NotReadableError'||e.name==='NotFoundError'){unmatched++;continue}throw e}
+  if(!known.has(hash)){unmatched++;continue}
+  if(selected.has(hash)){repeated++;continue}
+  selected.set(hash,file);
  }
- if(pending.size)throw Error('Не найдено '+pending.size+' фото. Выберите всю папку «Фото паркета» с оригиналами.');
+ const numbers=new Set(portfolio.items.map(x=>x.n)),ids=new Set(portfolio.items.map(x=>x.id));
+ const rows=[];
+ for(const row of catalog){
+  if(!selected.has(row.hash))continue;
+  if(numbers.has(row.n)||ids.has(row.id)){existing++;continue}
+  rows.push({...row,file:selected.get(row.hash)});
+ }
+ if(portfolio.items.length+rows.length>1500)throw Error('Можно хранить до 1500 работ, включая скрытые. Выберите меньше файлов.');
  let done=rows.filter(x=>x.id).length,cursor=0,stopped=false;
  async function worker(){
   while(!stopped&&cursor<rows.length){
@@ -45,7 +56,7 @@ export async function importArchive({files,api,onProgress}){
     catch(e){
      if(attempt===2){
       stopped=true;
-      throw Error('№ '+row.n+'. '+e.message+' Повторите импорт папки, готовые фото сохранятся.');
+      throw Error('№ '+row.n+'. '+e.message+' Повторите импорт, готовые фото сохранятся.');
      }
      await new Promise(resolve=>setTimeout(resolve,2000*(attempt+1)));
     }
@@ -56,8 +67,14 @@ export async function importArchive({files,api,onProgress}){
  const results=await Promise.allSettled([worker(),worker(),worker()]);
  const failed=results.find(r=>r.status==='rejected');
  if(failed)throw failed.reason;
- const items=rows.map(({n,id,title,cat})=>({n,id,title,cats:[cat],hidden:false}));
- const orders={};
- for(const {n,cat} of rows)(orders[cat]??=[]).push(n);
- return api(base,'PUT',{revision,portfolio:{items,orders}});
+ const items=portfolio.items.slice(),orders=structuredClone(portfolio.orders);
+ for(const {n,id,title,cat} of rows){
+  if(ids.has(id)){existing++;continue}
+  ids.add(id);
+  items.push({n,id,title,cats:[cat],hidden:false});
+  (orders[cat]??=[]).push(n);
+ }
+ const added=items.length-portfolio.items.length;
+ const data=added?await api(base,'PUT',{revision,portfolio:{items,orders}}):null;
+ return {data,added,existing,unmatched,repeated};
 }

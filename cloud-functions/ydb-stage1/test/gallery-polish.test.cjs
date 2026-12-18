@@ -5,7 +5,7 @@ test('public gallery has a single heading and no before/after overlays',()=>{
  const html=read('docs/index.html').replace(/<noscript>[\s\S]*?<\/noscript>/g,'');
  assert.ok(html.includes('<a href="#works">Наши работы</a>'));
  assert.ok(html.includes('<h2>Наши работы</h2>'));
- assert.doesNotMatch(html,/Примеры работ|class="photo-label"|class="works-comparison"/);
+ assert.doesNotMatch(html,/pf-name|pf-count|Примеры работ|class="photo-label"|class="works-comparison"/);
 });
 test('desktop grid becomes a swipeable strip with horizontal tabs on mobile',()=>{
  const css=read('docs/portfolio.css');
@@ -21,7 +21,7 @@ test('all works and category orders are independent, with no duplicates or hidde
  assert.deepEqual(groups.get('Ёлка'),[items[1],items[0]]);
  assert.deepEqual(groups.get('Плетёнка'),[items[2],items[0]]);
 });
-test('deep link, visible-only loading, zoom and consultation share the same selection',async t=>{
+async function fixture(t){
  const {createPortfolio}=await import('../../../web-cloud/portfolio.js');
  class Element {
   children=[];dataset={};classList={toggle(){}};isConnected=true;
@@ -53,6 +53,10 @@ test('deep link, visible-only loading, zoom and consultation share the same sele
   t.after(()=>{if(old)Object.defineProperty(globalThis,key,old);else delete globalThis[key]});
  }
  const api=createPortfolio({zoom:(...args)=>zoom=args,consult:()=>get('callback-dialog').open=true,changed(){},busy:()=>false});
+ return {api,get,watchers,selectors,zoom:()=>zoom,stored:()=>stored};
+}
+test('deep link, visible-only loading, zoom and consultation share the same selection',async t=>{
+ const {api,get,watchers,selectors,zoom,stored}=await fixture(t);
  api.mount({portfolio:{items:[1,174,3].map(n=>({n,title:'Title',cats:['Ёлка'],id:String(n)}))}});
  assert.deepEqual(api.numbers(),[174]);
  assert.equal(get('pf-number').textContent,'№ 174');
@@ -62,11 +66,44 @@ test('deep link, visible-only loading, zoom and consultation share the same sele
  watchers[1]([{isIntersecting:true}]);
  assert.match(imgs[1].src,/174\?size=thumb$/);assert.equal(imgs[0].src,undefined);
  assert.match(get('pf-main').src,/174\?size=main$/);
- get('pf-open').onclick();assert.equal(zoom[1],1);assert.match(zoom[0][1].src,/174\?size=full$/);
- zoom[2](2);selectors[1].onclick();assert.deepEqual(api.numbers(),[174,3]);
+ get('pf-open').onclick();assert.equal(zoom()[1],1);assert.match(zoom()[0][1].src,/174\?size=full$/);
+ zoom()[2](2);selectors[1].onclick();assert.deepEqual(api.numbers(),[174,3]);
  get('pf-consult').onclick();
  const chips=get('contact-form').children[0].children[1];
  assert.equal(chips.children.length,2);
  chips.children[0].children[1].onclick();
- assert.deepEqual(api.numbers(),[3]);assert.deepEqual(JSON.parse(stored),[{n:3,id:'3'}]);assert.deepEqual(api.ids(),['3']);
+ assert.deepEqual(api.numbers(),[3]);assert.deepEqual(JSON.parse(stored()),[{n:3,id:'3'}]);assert.deepEqual(api.ids(),['3']);
+});
+
+for(const offline of [false,true])test('legacy filters, selection and unknown photo, offline='+offline,async t=>{
+ const {api,get,selectors}=await fixture(t);
+ const html=read('docs/index.html');
+ for(const id of ['pf-fallback','pf-legacy'])get(id).textContent=html.split('<script id="'+id+'" type="application/json">')[1].split('</script>')[0];
+ const lookup=JSON.parse(get('pf-legacy').textContent);
+ const items=JSON.parse(read('public/content/gallery.json')).items;
+ api.mount(offline?undefined:{configured:true,items});
+ const tabs=get('pf-tabs'),rail=get('pf-rail');
+ assert.equal(tabs.hidden,false);
+ assert.equal(rail.children.length,34);
+ assert.equal(tabs.children[0].children[0].textContent,' · 34');
+ if(offline){
+  assert.ok(selectors.every(button=>button.hidden));
+  selectors[0].onclick();
+  assert.deepEqual(api.ids(),[]);
+  return;
+ }
+ const id=items[0].before.path.split('/').pop(),[n,category]=lookup[id];
+ selectors[0].onclick();
+ assert.deepEqual(api.ids(),[id]);
+ assert.deepEqual(api.numbers(),[n]);
+ rail.children[1].onclick();
+ assert.ok(selectors.every(button=>button.hidden));
+ selectors[1].onclick();
+ assert.deepEqual(api.ids(),[id]);
+ const tab=tabs.children.find(el=>el.dataset.name===category);
+ tab.onclick();
+ assert.equal(tab.children[0].textContent,' · '+rail.children.length);
+ assert.ok(rail.children.length>0&&rail.children.length<34);
+ assert.equal(selectors[0]['aria-pressed'],true);
+ assert.equal(get('pf-total').textContent,1);
 });

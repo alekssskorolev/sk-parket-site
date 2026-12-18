@@ -32,7 +32,7 @@ test('portfolio uses one stage, one thumbnail rail and one lightbox',()=>{
 });
 test('admin supports drafts, visibility, bulk uploads and category ordering',()=>{
  const js=read('cloud-functions/ydb-stage1/function/admin-public/gallery-admin.js');
- for(const text of ['Скрытые','Восстановить','Импорт 621 фото','file.multiple','uploadPhoto(','size=thumb','ondrop','На позицию','Сохранить черновик','Опубликовать'])assert.ok(js.includes(text),text);
+ for(const text of ['Скрытые','Восстановить','Загрузить подборку','Выбрать файлы','Выбрать папку','file.multiple','uploadPhoto(','size=thumb','ondrop','На позицию','Сохранить черновик','Опубликовать'])assert.ok(js.includes(text),text);
  assert.doesNotMatch(js,/Плитка работ|Карусель/);
 });
 

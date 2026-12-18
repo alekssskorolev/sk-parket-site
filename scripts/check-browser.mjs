@@ -41,6 +41,10 @@ try{
   const price40=await page.locator('#price').textContent();
   assert.notEqual(price20,price40);assert.match(price40,/₽/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), 'Overflow at '+width);
+  if(!baseline&&width>740){
+   const stage=await page.locator('#pf-main').boundingBox(),tile=await page.locator('#pf-rail img').first().boundingBox();
+   assert.ok(Math.abs(stage.y-tile.y)<1,'Gallery top edges at '+width);
+  }
   checks.push({width,price20,price40,overflow:false});
  }
  await page.setViewportSize({width:390,height:900});
@@ -71,7 +75,8 @@ try{
  assert.equal(await page.locator('#cookie-notice').isVisible(),true);
  await page.locator('#cookie-ok').click();
  assert.equal(await page.locator('#cookie-notice').isVisible(),false);
- if(!baseline&&await page.locator('#portfolio .pf-select').isVisible()){
+ if(!baseline){
+  assert.ok(await page.locator('#portfolio .pf-select').isVisible());
   await page.locator('#portfolio .pf-select').click();
   assert.equal(await page.locator('#pf-total').textContent(),'1');
   await page.locator('#pf-consult').click();
@@ -128,6 +133,11 @@ try{
   await offline.locator('#pf-open').waitFor();
   assert.equal(await offline.locator('#pf-rail button').count(),34);
   assert.ok(await offline.locator('#portfolio .pf-select').isHidden());
+  assert.equal(await offline.locator('#pf-tabs button').first().textContent(),'Все · 34');
+  const filter=offline.locator('#pf-tabs button').nth(1);
+  await filter.click();
+  assert.equal(await offline.locator('#pf-rail button').count(),Number((await filter.textContent()).split(' · ')[1]));
+  assert.ok(await offline.locator('#pf-total').isHidden());
   assert.ok(await offline.locator('#discuss').isDisabled());
   assert.ok((await offline.locator('#price-sub').textContent()).includes('+7 911 798-23-06'));
   writeFileSync(out+'/api-failure.html',await offline.content());await offline.screenshot({path:out+'/api-failure.png',fullPage:true});await failed.close();
