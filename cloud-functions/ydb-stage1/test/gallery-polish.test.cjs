@@ -44,7 +44,8 @@ async function fixture(t){
   observe(){} unobserve(){} disconnect(){}
  }
  let stored=JSON.stringify([{n:174,id:'174'},{n:1,id:'old'},{n:500,id:'500'}]),zoom;
- const globals={IntersectionObserver:Observer,ResizeObserver:Observer,window:new Element(),location:{hash:'#work-174'},
+ const prefetched=[];
+ const globals={Image:class {set src(url){prefetched.push(url)}},IntersectionObserver:Observer,ResizeObserver:Observer,window:new Element(),location:{hash:'#work-174'},
   document:{getElementById:get,createElement:()=>new Element(),querySelectorAll:()=>selectors},
   localStorage:{getItem:()=>stored,setItem:(k,v)=>stored=v}};
  for(const [key,value] of Object.entries(globals)){
@@ -53,10 +54,10 @@ async function fixture(t){
   t.after(()=>{if(old)Object.defineProperty(globalThis,key,old);else delete globalThis[key]});
  }
  const api=createPortfolio({zoom:(...args)=>zoom=args,consult:()=>get('callback-dialog').open=true,changed(){},busy:()=>false});
- return {api,get,watchers,selectors,zoom:()=>zoom,stored:()=>stored};
+ return {api,get,watchers,selectors,prefetched,zoom:()=>zoom,stored:()=>stored};
 }
 test('deep link, visible-only loading, zoom and consultation share the same selection',async t=>{
- const {api,get,watchers,selectors,zoom,stored}=await fixture(t);
+ const {api,get,watchers,selectors,zoom,stored,prefetched}=await fixture(t);
  api.mount({portfolio:{items:[1,174,3].map(n=>({n,title:'Title',cats:['Ёлка'],id:String(n)}))}});
  assert.deepEqual(api.numbers(),[174]);
  assert.equal(get('pf-number').textContent,'№ 174');
@@ -66,6 +67,10 @@ test('deep link, visible-only loading, zoom and consultation share the same sele
  watchers[1]([{isIntersecting:true}]);
  assert.match(imgs[1].src,/174\?size=thumb$/);assert.equal(imgs[0].src,undefined);
  assert.match(get('pf-main').src,/174\?size=main$/);
+ assert.deepEqual(prefetched,[]);
+ await new Promise(resolve=>setTimeout(resolve,130));
+ assert.deepEqual(prefetched.map(url=>url.split('/').pop()).sort(),['1?size=main','3?size=main']);
+ watchers[1]([{isIntersecting:false}]);
  get('pf-open').onclick();assert.equal(zoom()[1],1);assert.match(zoom()[0][1].src,/174\?size=full$/);
  zoom()[2](2);selectors[1].onclick();assert.deepEqual(api.numbers(),[174,3]);
  get('pf-consult').onclick();

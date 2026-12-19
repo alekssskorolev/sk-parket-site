@@ -1,4 +1,4 @@
-import {createPortfolio} from './portfolio.js?v=2';
+import {createPortfolio} from './portfolio.js?v=3';
 import {request,API_ORIGIN} from './api.js';
 import {calculate,normalizeConfig} from './engine.js';
 
@@ -143,14 +143,17 @@ $('discuss').addEventListener('click',()=>{if(!estimate)return;selectedEstimate=
 function info(title,text){$('info-title').textContent=title;$('info-text').textContent=text;$('info-dialog').showModal()}document.querySelectorAll('.call-demo').forEach(b=>b.addEventListener('click',()=>info('Телефон пока не подключён','Номер исполнителя пока не указан. Для обращения используйте форму обратной связи.')));$('info-contact').addEventListener('click',e=>{if($('callback-dialog').open)e.preventDefault();$('info-dialog').close()});
 const galleryNode=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const workDialog=$('work-dialog');let savedBodyOverflow='',workPhotos=[],workPhotoIndex=0,onZoomChange=null;
-workDialog.addEventListener('close',()=>{document.body.style.overflow=savedBodyOverflow;workPhotos=[];onZoomChange=null});
+let detailTimer,slideVersion=0;
+workDialog.addEventListener('close',()=>{clearTimeout(detailTimer);slideVersion++;document.body.style.overflow=savedBodyOverflow;workPhotos=[];onZoomChange=null});
 function showWorkPhoto(index){
  if(!workPhotos.length)return;
  workPhotoIndex=(index+workPhotos.length)%workPhotos.length;
  onZoomChange?.(workPhotoIndex);
  const selected=workPhotos[workPhotoIndex],image=galleryNode('img',undefined,'work-view-image');
- image.crossOrigin='anonymous';image.src=selected.src;image.alt=selected.alt;image.decoding='async';image.draggable=false;
+ image.alt=selected.alt;image.decoding='async';image.draggable=false;
+ image.src=selected.main||selected.src;
  $('work-detail-photos').replaceChildren(image);
+ if(selected.main&&selected.main!==selected.src)upgradeWorkPhoto(selected,image);
  const caption=$('work-photo-caption');caption.textContent=selected.title||'';caption.hidden=!selected.title;workDialog.dataset.caption=selected.title?'true':'false';
  workDialog.setAttribute('aria-label',selected.alt||'Просмотр фотографии');
  const multiple=workPhotos.length>1;
@@ -158,8 +161,29 @@ function showWorkPhoto(index){
  $('work-photo-status').textContent=multiple?'Изображение '+(workPhotoIndex+1)+' из '+workPhotos.length+'. '+selected.alt:'';
 }
 function moveWorkPhoto(direction){if(workDialog.open&&workPhotos.length>1)showWorkPhoto(workPhotoIndex+direction)}
+function upgradeWorkPhoto(photo,medium){
+ const version=++slideVersion,stage=$('work-detail-photos');
+ clearTimeout(detailTimer);
+ let fullReady=false;
+ const active=()=>version===slideVersion&&workDialog.open;
+ // Use an already loaded tile until the screen-size image has decoded.
+ const tile=$('pf-rail').children[workPhotoIndex]?.querySelector('img');
+ if(!medium.naturalWidth&&tile?.naturalWidth&&tile.getAttribute('src')===photo.thumb){
+  const preview=tile.cloneNode(false);
+  preview.className=medium.className;preview.alt=photo.alt;preview.draggable=false;
+  stage.replaceChildren(preview);
+  medium.onload=()=>{if(active()&&!fullReady)stage.replaceChildren(medium)};
+ }
+ detailTimer=setTimeout(async()=>{
+  if(!active())return;
+  const full=medium.cloneNode(false);
+  full.src=photo.src;
+  try{await full.decode()}catch{return}
+  if(active()){fullReady=true;stage.replaceChildren(full)}
+ },200);
+}
 function openWorkPhoto(photos,index,onChange){
- workPhotos=photos.map(x=>({src:x.src,alt:x.alt,title:x.alt}));
+ workPhotos=photos.map(x=>({src:x.src,main:x.main,thumb:x.thumb,alt:x.alt,title:x.alt}));
  onZoomChange=onChange;
  showWorkPhoto(index);
  savedBodyOverflow=document.body.style.overflow;document.body.style.overflow='hidden';workDialog.showModal();

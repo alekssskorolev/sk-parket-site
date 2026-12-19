@@ -20,7 +20,7 @@ function button(text,action,label){
 export function groupsFor({items,orders={}}){
  const groups=new Map([['Все',items]]);
  for(const category of categories.slice(1)){
-  const members=new Map(items.filter(x=>x.cats.includes(category)).map(x=>[x.n,x]));
+  const members=new Map(items.filter(x=>x.cats.includes(category)).map(x=>[x.n??x.id,x]));
   const ordered=[];
   for(const n of orders[category]||[]){
    if(members.has(n)){ordered.push(members.get(n));members.delete(n)}
@@ -80,7 +80,7 @@ export function createPortfolio({zoom,consult,changed,busy}){
  }
  let groups,byNumber,photos,index=0,chosen=new Set();
  const numbers=()=>[...chosen],ids=()=>numbers().map(n=>byNumber.get(n).id);
- function update(){
+ function update(refreshTiles=true){
   const yes=chosen.has(photos[index].n);
   for(const el of selectors){
    el.hidden=!photos[index].n;
@@ -89,7 +89,7 @@ export function createPortfolio({zoom,consult,changed,busy}){
    el.setAttribute('aria-pressed',yes);
   }
   $('pf-total').textContent=chosen.size;
-  Array.from(rail.children).forEach((el,i)=>el.classList.toggle('chosen',chosen.has(photos[i].n)));
+  if(refreshTiles)Array.from(rail.children).forEach((el,i)=>el.classList.toggle('chosen',chosen.has(photos[i].n)));
  }
  function clearChips(){
   for(const img of chips.querySelectorAll('img'))observer.unobserve(img);
@@ -127,22 +127,43 @@ export function createPortfolio({zoom,consult,changed,busy}){
   consult();dialog.scrollTop=0;
  };
  const main=$('pf-main');
- let visible=false;
+ let visible=false,warmTimer;
+ const warm=new Map();
+ function displayMain(){
+  clearTimeout(warmTimer);
+  if(!visible||!photos?.length)return;
+  const url=photos[index].main;
+  if(main.getAttribute('src')!==url)main.src=url;
+  if(photos.length<2||navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||''))return;
+  // Wait out rapid swipes. Never queue the whole collection.
+  warmTimer=setTimeout(()=>{
+   const urls=new Set([url,photos[(index+1)%photos.length].main,photos[(index+photos.length-1)%photos.length].main]);
+   for(const key of warm.keys())if(!urls.has(key))warm.delete(key);
+   for(const key of urls){
+    if(key===url||warm.has(key))continue;
+    const img=new Image();
+    warm.set(key,img);
+    img.fetchPriority='low';img.decoding='async';
+    img.onerror=()=>{if(warm.get(key)===img)warm.delete(key)};
+    img.src=key;
+   }
+  },100);
+ }
  new IntersectionObserver(([entry])=>{
   visible=entry.isIntersecting;
-  if(visible&&photos?.length)main.src=photos[index].main;
+  displayMain();
  }).observe(main);
  function show(i){
   rail.children[index]?.removeAttribute('aria-current');
   index=(i+photos.length)%photos.length;
   const item=photos[index];
   main.alt=item.alt;
-  if(visible&&main.getAttribute('src')!==item.main)main.src=item.main;
+  displayMain();
   $('pf-title').textContent=item.title;
   $('pf-number').textContent=item.label??('№ '+item.n);
   const tile=rail.children[index];
   tile.setAttribute('aria-current','true');
-  reveal(tile,rail);update();
+  reveal(tile,rail);update(false);
  }
  function category(name,item){
   photos=groups.get(name);
@@ -155,6 +176,7 @@ export function createPortfolio({zoom,consult,changed,busy}){
   observer.disconnect();
   rail.replaceChildren(...photos.map((photo,i)=>{
    const tile=button(null,()=>show(i),photo.alt);
+   tile.classList.toggle('chosen',chosen.has(photo.n));
    tile.append(preview(photo.thumb));
    if(photo.n)tile.append(node('span','№ '+photo.n));
    return tile;
