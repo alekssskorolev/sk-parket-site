@@ -1,4 +1,4 @@
-import {createPortfolio} from './portfolio.js?v=3';
+import {createPortfolio} from './portfolio.js?v=4';
 import {request,API_ORIGIN} from './api.js';
 import {calculate,normalizeConfig} from './engine.js';
 

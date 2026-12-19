@@ -23,8 +23,8 @@ export function renderPublic(html){
  const fallback=gallery.items.map(({n,title,before,after,mode,kind})=>({n,title,before:before?.path,after:after.path,mode,kind}));
  html=html.replace(/(<section class="section" id="works"[^>]*><div class="wrap">)([\s\S]*?)<div class="section-action">[\s\S]*?<\/section>/,
   (_,start)=>start+portfolio+'<noscript>'+snapshot+'</noscript>'+jsonScript('pf-fallback',fallback)+jsonScript('pf-legacy',legacyWorks)+'</div></section>');
- html=html.replace('</head>','<link rel="stylesheet" href="./portfolio.css?v=3"></head>')
-  .replace('site.js?v=legal-1','site.js?v=portfolio-3')
+ html=html.replace('</head>','<link rel="stylesheet" href="./portfolio.css?v=4"></head>')
+  .replace('site.js?v=legal-1','site.js?v=portfolio-4')
   .replace('Предыдущий рисунок','Предыдущая работа').replace('Следующий рисунок','Следующая работа')
   .replace('<span class="sr-only" id="work-photo-status"','<button class="pf-select" hidden></button><span class="sr-only" id="work-photo-status"');
  html=html.replace('<div class="price" id="price">—</div>','<div class="price" id="price">Для расчёта включите JavaScript</div>');

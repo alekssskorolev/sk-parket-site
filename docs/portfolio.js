@@ -89,6 +89,7 @@ export function createPortfolio({zoom,consult,changed,busy}){
    el.setAttribute('aria-pressed',yes);
   }
   $('pf-total').textContent=chosen.size;
+  $('pf-reset').hidden=!chosen.size;
   if(refreshTiles)Array.from(rail.children).forEach((el,i)=>el.classList.toggle('chosen',chosen.has(photos[i].n)));
  }
  function clearChips(){
@@ -116,6 +117,15 @@ export function createPortfolio({zoom,consult,changed,busy}){
  function toggle(n){
   if(!n||busy())return;
   if(!chosen.delete(n)&&chosen.size<50)chosen.add(n);
+  saveChoice();
+ }
+ $('pf-reset').onclick=()=>{
+  if(busy()||!chosen.size)return;
+  chosen.clear();
+  clearChips();
+  saveChoice();
+ };
+ function saveChoice(){
   try{localStorage.setItem(storageKey,JSON.stringify(numbers().map(n=>({n,id:byNumber.get(n).id}))))}catch{}
   changed();update();
   if(dialog.open)review();

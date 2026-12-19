@@ -78,6 +78,12 @@ test('deep link, visible-only loading, zoom and consultation share the same sele
  assert.equal(chips.children.length,2);
  chips.children[0].children[1].onclick();
  assert.deepEqual(api.numbers(),[3]);assert.deepEqual(JSON.parse(stored()),[{n:3,id:'3'}]);assert.deepEqual(api.ids(),['3']);
+ selectors[1].onclick();selectors[0].onclick();
+ assert.equal(get('pf-reset').hidden,false);
+ get('pf-reset').onclick();
+ assert.deepEqual(api.ids(),[]);assert.deepEqual(JSON.parse(stored()),[]);
+ assert.equal(chips.children.length,0);assert.equal(get('pf-reset').hidden,true);
+ assert.equal(get('pf-total').textContent,0);assert.equal(selectors[1].textContent,'Выбрать');
 });
 
 for(const offline of [false,true])test('legacy filters, selection and unknown photo, offline='+offline,async t=>{

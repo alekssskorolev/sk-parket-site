@@ -1,5 +1,12 @@
 'use strict';
 const legacyWorks=require('./admin-public/legacy-works.json');
+const importTitles=new Map([
+ ['94459aad-80c6-47db-bc0e-c1cae8ab5af0',['1409.06.2009_re3','Плетёнка с тёмными вставками и фигурным фризом']],
+ ['8bf7aa47-57d6-4738-b941-faa6a6db4767',['019_IMGP4580','Цветочные розетки на паркете ёлкой']],
+ ['71d00e3b-6a02-4748-b624-7cd40f495c70',['001_4801.04.2007','Паркет с контрастными квадратами в гостиной']],
+ ['a1dc1b9c-6478-400b-bd2f-d34d8619ac58',['002_3401.04.2007','Звёздный узор паркета в кабинете']],
+ ['f3fe81a4-8286-46b5-b532-de42586ec646',['Обрамление камина','Цветочное обрамление лестницы']],
+]);
 const archive=require('./admin-public/portfolio-catalog.json');
 // New uploads follow the contiguous curated set. Numbers never depend on sorting.
 const lastReserved=archive.length;
@@ -49,6 +56,11 @@ function createGallery({storage,objects=createObjectStore(),limits,now=()=>Date.
    if(snapshots.size>=3)snapshots.delete(snapshots.keys().next().value);
    const request=objects.get(ref,'catalog').then(b=>{
     const data=JSON.parse(b.toString('utf8'));
+    // Normalize only the initial imported captions, preserving later edits.
+    for(const item of data.items){
+     const correction=importTitles.get(item.id);
+     if(correction&&item.title===correction[0])item.title=correction[1];
+    }
     const previous='Художественный паркет';
     if(data.orders[previous]){
      for(const item of data.items)item.cats=[...new Set(item.cats.map(c=>c===previous?'Панно':c))];
