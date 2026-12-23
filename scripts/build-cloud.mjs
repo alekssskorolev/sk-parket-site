@@ -1,13 +1,16 @@
+// Шаблон главной страницы находится в docs/preview/index.html. Сборка добавляет SEO-разметку
+// и четыре работы для просмотра без JavaScript. Следующая публикация фона в админке
+// заменит обе версии фотографии первого слайда из ревизии 7.
 import './build-hero-preview.mjs';
 import {renderPublic} from './render-public.mjs';
-import {productionSeo} from './seo.mjs';
+import {productionHome} from './seo.mjs';
 import {renderHero} from './render-hero.mjs';
 import {mkdirSync,readFileSync,writeFileSync,copyFileSync,cpSync} from 'node:fs';
 const root=new URL('../',import.meta.url),dir=new URL('docs/',root),pub=new URL('public/',root),src=new URL('web-cloud/',root);mkdirSync(dir,{recursive:true});
 if(readFileSync(new URL('CNAME',dir),'utf8').trim()!=='skparket.ru')throw new Error('Production SEO build requires the skparket.ru custom domain');
 let html=readFileSync(new URL('index.html',pub),'utf8');
 html=html.replaceAll('href="/privacy"','href="./privacy.html"').replaceAll('href="/consent"','href="./consent.html"').replaceAll('src="/site.js"','src="./site.js?v=legal-1"');
-writeFileSync(new URL('index.html',dir),productionSeo(renderHero(renderPublic(html))));
+writeFileSync(new URL('index.html',dir),productionHome(readFileSync(new URL("preview/index.html",dir),"utf8"),renderHero(renderPublic(html)),JSON.parse(readFileSync(new URL("content/hero.json",pub),"utf8"))));
 for(const f of ['favicon.svg','favicon.ico'])copyFileSync(new URL(f,pub),new URL(f,dir));
 for(const f of ['robots.txt','sitemap.xml'])copyFileSync(new URL(f,src),new URL(f,dir));
 copyFileSync(new URL('limestone.css',pub),new URL('limestone.css',dir));mkdirSync(new URL('assets/',dir),{recursive:true});copyFileSync(new URL('assets/hero-parquet.svg',pub),new URL('assets/hero-parquet.svg',dir));

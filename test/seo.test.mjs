@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {productionSeo,canonical,title,description} from '../scripts/seo.mjs';
+import {productionHome,productionSeo,canonical,title,description} from '../scripts/seo.mjs';
 import {renderPublic} from '../scripts/render-public.mjs';
 import {renderHero} from '../scripts/render-hero.mjs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
@@ -17,8 +17,10 @@ test('production SEO is restricted to the production build and preserves interac
  assert.ok(output.includes('content="'+description+'"'));
  assert.equal((output.match(/<h1\b/g)||[]).length,1);
  const expected=source.replaceAll('href="/privacy"','href="./privacy.html"').replaceAll('href="/consent"','href="./consent.html"').replaceAll('src="/site.js"','src="./site.js?v=legal-1"');
- assert.equal(output,productionSeo(renderHero(renderPublic(expected))));
- const forms=s=>[...s.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)].map(m=>m[0]);assert.deepEqual(forms(output),forms(expected));
+ const template=read('docs/preview/index.html');
+ assert.match(template,/noindex,nofollow/);
+ assert.equal(output,productionHome(template,renderHero(renderPublic(expected)),JSON.parse(read('public/content/hero.json'))));
+ const forms=s=>[...s.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/g)].map(m=>m[0]);assert.deepEqual(forms(output),forms(template.replaceAll("https://skparket.ru/","./")));
  assert.equal(productionSeo(output),output);
 });
 test('crawl files are reproducible and contain only the published commercial canonical',()=>{

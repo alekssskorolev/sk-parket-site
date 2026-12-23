@@ -232,14 +232,14 @@ h1{font-size:clamp(2rem,9.4vw,3rem);letter-spacing:-.04em;word-spacing:.055em;ma
 @media(forced-colors:active){h1{color:CanvasText}}
 
 /* Sticky navigation occupies the same space as the original transparent header. */
-:root{--top:96px;--offset:80px;--cost-gap:64px;--cost-cols:minmax(0,1.32fr) minmax(0,1fr);scroll-padding-block-start:var(--offset)}
+:root{--top:96px;--cost-gap:64px;--cost-cols:minmax(0,1.32fr) minmax(0,1fr);scroll-padding-block-start:var(--top)}
 .hero{padding-top:var(--top)}
 .mast{position:fixed;inset:0 0 auto;z-index:12;color:white;isolation:isolate}
-.mast:before{content:'';position:absolute;inset:0;z-index:-1;opacity:0;background:#18261ff5;backdrop-filter:blur(18px);transition:opacity .3s var(--ease)}
+.mast:before{content:'';position:absolute;inset:0;z-index:-1;opacity:0;background:#18261f;transition:opacity .2s var(--ease)}
 .mast.scrolled:before{opacity:1}
-.mast.scrolled .top{height:var(--offset)}
-.mast .top{transition:transform .35s var(--ease)}
-.mast.scrolled .top:after{display:none}
+.mast .top{height:var(--top)}
+.mast .top:after{transition:opacity .2s var(--ease)}
+.mast.scrolled .top:after{opacity:0}
 .mast.scrolled .callback{background:none}
 .mast.scrolled .callback:hover{background:#ecd4b2;color:#251f16}
 
@@ -267,11 +267,11 @@ h1{font-size:clamp(2rem,9.4vw,3rem);letter-spacing:-.04em;word-spacing:.055em;ma
 }
 @media(max-width:1199px){:root{--cost-gap:32px}.reviews{padding-inline:16px;font-size:.875rem}.team-actions .btn{padding-inline:24px}}
 @media(max-width:990px){
- :root{--top:80px;--offset:72px}
+ :root{--top:80px;}
 }
 
 @media(max-width:680px){
- :root{--top:72px;--offset:64px}
+ :root{--top:72px;}
  .scene img,.scene:first-child img{object-position:55% 50%}
  .scene:not(:first-child) img{object-position:73% bottom}
  .steps li{padding-left:46px}

@@ -3,7 +3,14 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const dialogs=$$('dialog'), mobile=$('#mobile'), box=$('#lightbox'), form=$('#inquiry');
 const mast=$('.mast');
-function pin(){mast.classList.toggle('scrolled',window.scrollY>12)}
+// Hysteresis prevents the header pulsing when the page bounces at the top.
+let pinned=false;
+function pin(){
+ const next=window.scrollY>(pinned?4:20);
+ if(next===pinned)return;
+ pinned=next;
+ mast.classList.toggle('scrolled',pinned)
+}
 pin();
 let waiting=false;
 window.addEventListener('scroll',()=>{if(!waiting){waiting=true;requestAnimationFrame(()=>{pin();waiting=false})}},{passive:true});
@@ -172,12 +179,88 @@ window.contact=(estimate='')=>{
  letter.hidden=false;consent.checked=false;message.hidden=true;thumbs();show(form)
 };
 $$('[data-contact]').forEach(b=>b.onclick=()=>window.contact());
-phone.addEventListener('input',()=>phone.setCustomValidity(''));
+// Phone numbers can be cleared completely and re-entered with +7, 8 or a local code.
+function maskedNumber(raw){
+ const text=raw.trim(),digits=text.replace(/\D/g,'');
+ if(!digits)return '';
+ const international=text.startsWith('+');
+ if(international&&!text.startsWith('+7'))return raw;
+ let local=digits;
+ if(international||(/^[78]/.test(digits)&&digits.length===11)||(/^[78]$/.test(digits)))local=digits.slice(1);
+ if(international&&local.length===11&&/^[78]/.test(local))local=local.slice(1);
+ if(local.length>10||(!international&&digits.length===11&&!/^[78]/.test(digits)))return raw;
+ return '+7'+(local?' ('+local.slice(0,3):'')+(local.length>3?') '+local.slice(3,6):'')+
+  (local.length>6?'-'+local.slice(6,8):'')+(local.length>8?'-'+local.slice(8):'')
+}
+function formatNumber(){
+ const raw=phone.value,pos=phone.selectionStart??raw.length;
+ const value=maskedNumber(raw);
+ if(raw===value)return;
+ const right=raw.slice(pos).replace(/\D/g,'').length;
+ phone.value=value;
+ let caret=value.length;
+ for(let n=right;n>0&&caret>2;)if(/\d/.test(value[--caret]))n--;
+ phone.setSelectionRange(caret,caret)
+}
+phone.addEventListener('input',event=>{
+ phone.setCustomValidity('');
+ if(!event.isComposing)formatNumber()
+});
+phone.addEventListener('change',formatNumber);
+phone.addEventListener('paste',event=>{
+ const text=event.clipboardData?.getData('text');
+ if(!text||!/^([78]?\d{10})$/.test(text.replace(/\D/g,'')))return;
+ event.preventDefault();
+ phone.value=maskedNumber(text);
+ phone.dispatchEvent(new Event('input',{bubbles:true}))
+});
+// Backspace and Delete should skip punctuation, including on touch keyboards.
+phone.addEventListener('beforeinput',event=>{
+ const pos=phone.selectionStart;
+ if(pos!==phone.selectionEnd||pos==null||!event.cancelable)return;
+ const back=event.inputType==='deleteContentBackward';
+ if(!back&&event.inputType!=='deleteContentForward')return;
+ let i=back?pos-1:pos;
+ if(!/[ ()-]/.test(phone.value[i]||''))return;
+ while(i>=2&&i<phone.value.length&&!/\d/.test(phone.value[i]))i+=back?-1:1;
+ if(i<2||i>=phone.value.length)return;
+ event.preventDefault();
+ phone.setRangeText('',i,i+1,'start');
+ phone.dispatchEvent(new Event('input',{bubbles:true}))
+});
+letter.addEventListener('reset',()=>phone.setCustomValidity(''));
+
+function goal(name){
+ try{return window.skGoal?.(name)===true}catch{return false}
+}
+$$('a[href^="tel:"]').forEach(link=>link.addEventListener('click',()=>goal('phone_click')));
+const sentGoals=new Set(),leadSources=new Map();
+async function trackConfirmed(id,source){
+ function send(){
+  const sourceKey='skparket:metrika:lead_source:'+id;
+  let saved=leadSources.get(id);
+  try{saved||=localStorage.getItem(sourceKey)}catch{}
+  if(saved!=='calculator'&&saved!=='callback')saved=source;
+  for(const name of [saved+'_lead_saved','lead_saved']){
+   const key='skparket:metrika:'+name+':'+id;
+   if(sentGoals.has(key))continue;
+   try{if(localStorage.getItem(key)==='1')continue}catch{}
+   if(!goal(name))continue;
+   sentGoals.add(key);leadSources.set(id,saved);
+   try{localStorage.setItem(sourceKey,saved);localStorage.setItem(key,'1')}catch{}
+  }
+ }
+ try{
+  if(globalThis.navigator?.locks?.request)await navigator.locks.request('skparket:metrika:lead_saved',send);
+  else send()
+ }catch{}
+}
 letter.addEventListener('input',()=>message.hidden=true);
 letter.onsubmit=async e=>{
  e.preventDefault();if(pending)return;
+ formatNumber();
  const d=new FormData(letter),num=phone.value.replace(/\D/g,'');
- if(!/^(?:[78])?\d{10}$/.test(num)||!/^\+?[\d ()-]+$/.test(phone.value.trim())){
+ if(!/^7\d{10}$/.test(num)||!phone.value.startsWith('+7')){
   phone.setCustomValidity('Введите номер с десятью цифрами после +7.');phone.reportValidity();return
  }
  if(!consent.checked){consent.reportValidity();return}
@@ -213,7 +296,8 @@ letter.onsubmit=async e=>{
    if(res.status===409){request=null;consent.checked=false}
    notice(data.error||'Заявку не удалось отправить. Попробуйте ещё раз.');return
   }
-  if(data.ok!==true||!data.id)throw Error('unconfirmed');
+  if(data.ok!==true||typeof data.id!=='string'||!data.id.trim())throw Error('unconfirmed');
+  void trackConfirmed(data.id,payload.selection?'calculator':'callback');
   if(chosen.size)$('#reset').onclick();
   request=null;letter.reset();letter.hidden=true;
   $('#inquiry-title').textContent='Заявка отправлена';

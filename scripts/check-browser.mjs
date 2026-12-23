@@ -4,44 +4,91 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const url=process.argv[2]||'https://skparket.ru/',out=process.argv[3]||'seo-evidence/browser';
 const baseline=process.argv[4]==='baseline',candidate=process.argv[4]==='candidate';
 mkdirSync(out,{recursive:true});
+const mocks=[];
+async function auditContext(options={}){
+ const context=await browser.newContext({...options,serviceWorkers:'block'});
+ await routeCandidate(context);
+ // Always intercept lead traffic, including query strings and preflights. Fail closed on any other write.
+ await context.route('**/*',r=>{
+  const req=r.request(),{pathname,hostname}=new URL(req.url());
+  if(/^mc\.yandex\.(ru|com)$/.test(hostname)){
+   if(req.resourceType()==='script')return r.fulfill({status:200,contentType:'text/javascript',body:'/* audit, no analytics */'});
+   return r.abort();
+  }
+  if(/^\/api\/leads\/?$/.test(pathname)){
+   const headers={'access-control-allow-origin':'https://skparket.ru','access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'Content-Type'};
+   if(req.method()==='OPTIONS')return r.fulfill({status:204,headers});
+   if(req.method()!=='POST')return r.abort();
+   mocks.push(req.postDataJSON());
+   return r.fulfill({status:200,headers,contentType:'application/json',body:'{"ok":true,"id":"seo-mock-only-no-record"}'});
+  }
+  return ['GET','HEAD','OPTIONS'].includes(req.method())?r.fallback():r.abort();
+ });
+ return context;
+}
 async function routeCandidate(context){
  if(!candidate)return;
  await context.route('https://skparket.ru/**',route=>{
   const path=new URL(route.request().url()).pathname,relative=path==='/'?'index.html':path.slice(1);
   const file=new URL('../docs/'+relative,import.meta.url);
   if(!existsSync(file))return route.continue();
-  const ext=relative.split('.').at(-1),types={html:'text/html; charset=utf-8',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp',jpg:'image/jpeg',txt:'text/plain',xml:'application/xml'};
+  const ext=relative.split('.').at(-1),types={html:'text/html; charset=utf-8',js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp',jpg:'image/jpeg',woff:'font/woff',woff2:'font/woff2',txt:'text/plain',xml:'application/xml'};
   return route.fulfill({status:200,contentType:types[ext]||'application/octet-stream',body:readFileSync(file)});
  });
 }
 const browser=await chromium.launch({headless:true});
 let evidencePage;
 try{
- const context=await browser.newContext(),page=await context.newPage(),errors=[];let mockedSubmissions=0;
+ const context=await auditContext(),page=await context.newPage(),errors=[];
  evidencePage=page;
  page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR: '+e.message)});
- await routeCandidate(context);
- // Exclude audit visits from analytics and prevent delivery of any real form submission.
- await context.route(/mc\.yandex\.(ru|com)/,r=>r.abort());
- await context.route('**/api/leads',r=>{const headers={'access-control-allow-origin':'https://skparket.ru','access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'Content-Type'};if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers});mockedSubmissions++;return r.fulfill({status:200,headers,contentType:'application/json',body:'{"ok":true,"id":"seo-mock-only-no-record"}'})});
  await page.goto(url,{waitUntil:'domcontentloaded'});
- await page.waitForFunction(()=>document.querySelector('#price')?.textContent.includes('₽'),{},{timeout:45000});
- const gallerySelector=baseline?'#works-track .gallery-has-photos':'#pf-rail button';
+ // Published checks also run against the previous release before Pages updates.
+ const redesigned=!baseline&&await page.locator('dialog#lightbox').count()===1;
+ if(candidate)assert.ok(redesigned,'Built homepage must use the new calculator');
+ const price=redesigned?'#sk-total':'#price',area=redesigned?'#sk-area':'#area';
+ await page.waitForFunction(s=>document.querySelector(s)?.textContent.includes('₽'),price,{timeout:45000});
+ const gallerySelector=redesigned?'#grid .tile .photo':baseline?'#works-track .gallery-has-photos':'#pf-rail button';
  await page.locator(gallerySelector).first().waitFor({state:'attached',timeout:45000});
- if(!baseline)assert.equal(await page.locator('#pf-rail img[src]').count(),0,'Offscreen previews must remain unloaded');
+ if(redesigned){
+  const lazy=await page.locator('#grid img').evaluateAll(es=>es.map(e=>e.loading));
+  assert.equal(lazy.length,6,'Limit first render to six works');
+  assert.ok(lazy.every(m=>m==='lazy'),'Gallery images must be lazy');
+  assert.equal(await page.locator('#large[src]').count(),0,'No full image before opening a work');
+  assert.ok(await page.locator('#cookie-notice').isVisible());
+  await page.locator('#cookie-decline').click();
+  assert.ok(await page.locator('#cookie-notice').isHidden());
+  assert.equal(await page.locator('script[src*="mc.yandex."]').count(),0);
+  await page.locator('#cookie-settings').click();
+  assert.ok(await page.locator('#cookie-notice').isVisible());
+  await page.locator('#cookie-ok').click();
+  assert.ok(await page.locator('#cookie-notice').isHidden());
+  assert.equal(await page.locator('script[src*="mc.yandex."]').count(),1);
+  assert.ok(await page.locator('#master').isVisible());
+  assert.ok(await page.locator('#contact').isVisible());
+ }else if(!baseline)assert.equal(await page.locator('#pf-rail img[src]').count(),0,'Offscreen previews must remain unloaded');
  assert.equal(await page.locator('h1').count(),1);
  if(!baseline){assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),'https://skparket.ru/');assert.equal(await page.locator('meta[name=robots]').count(),0);}
- writeFileSync(out+'/metadata.json',JSON.stringify({baseline,candidate,url,title:await page.title(),meta:await page.locator('head meta,head link[rel=canonical]').evaluateAll(es=>es.map(e=>e.outerHTML))},null,2));
+ writeFileSync(out+'/metadata.json',JSON.stringify({baseline,candidate,redesigned,url,title:await page.title(),meta:await page.locator('head meta,head link[rel=canonical]').evaluateAll(es=>es.map(e=>e.outerHTML))},null,2));
  const checks=[];
  for(const width of [320,390,768,1440]){
   await page.setViewportSize({width,height:900});
-  await page.locator('#area').fill('20');await page.locator('#area').dispatchEvent('change');
-  const price20=await page.locator('#price').textContent();
-  await page.locator('#area').fill('40');await page.locator('#area').dispatchEvent('change');
-  const price40=await page.locator('#price').textContent();
-  assert.notEqual(price20,price40);assert.match(price40,/₽/);
+  await page.locator(area).fill('20');await page.locator(area).dispatchEvent('change');
+  const price20=await page.locator(price).textContent();
+  await page.locator(area).fill('40');await page.locator(area).dispatchEvent('change');
+  const price40=await page.locator(price).textContent();
+  assert.match(price20,/₽/);assert.notEqual(price20,price40);assert.match(price40,/₽/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), 'Overflow at '+width);
-  if(!baseline&&width>740){
+  if(redesigned){
+   const [left,right]=await page.locator('#grid .photo div').evaluateAll(async es=>{
+    await document.fonts.ready;
+    return es.slice(0,2).map(e=>{const {width,height,top,left}=e.getBoundingClientRect();return {width,height,top,left}});
+   });
+   assert.ok(left.width>0&&left.height>0&&right.width>0&&right.height>0);
+   assert.ok(right.left>=left.left+left.width,'Non-overlapping gallery columns at '+width);
+   assert.ok(Math.abs(left.top-right.top)<1,'Gallery top edges at '+width);
+   assert.ok(Math.abs(left.width-right.width)<1,'Gallery columns at '+width);
+  }else if(!baseline&&width>740){
    const [stageTop,tileTop]=await page.evaluate(async()=>{
     await document.fonts.ready;
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -57,6 +104,79 @@ try{
  }
  await page.setViewportSize({width:390,height:900});
  await page.locator('#menu').click();assert.equal(await page.locator('#menu').getAttribute('aria-expanded'),'true');
+ if(redesigned){
+  assert.ok(await page.locator('#mobile').isVisible());
+  await page.locator('#mobile .close').click();
+  await page.waitForFunction(()=>document.querySelector('#menu')?.getAttribute('aria-expanded')==='false');
+  await page.locator('.hero .next').click();
+  assert.equal(await page.locator('#scene-pattern span').textContent(),'Разбежка');
+  await page.locator('#scene-pattern').click();
+  assert.equal(await page.locator('input[name="sk-pattern"]:checked').inputValue(),'straight');
+  await page.locator('#works').scrollIntoViewIfNeeded();
+  await page.waitForFunction(()=>document.querySelector('#grid img')?.naturalWidth>0);
+  assert.equal(await page.locator('#grid img[src]').count(),6,'Only the first six mobile tiles should load');
+  const first=page.locator(gallerySelector).first();
+  await first.click();
+  await page.locator('#lightbox').waitFor({state:'visible'});
+  await page.waitForFunction(()=>document.querySelector('#large')?.naturalWidth>0);
+  await page.keyboard.press('Escape');
+  await page.locator('#lightbox').waitFor({state:'hidden'});
+  await first.click();
+  const before=await page.locator('#position').textContent();
+  assert.ok((await page.locator('#caption').textContent()).trim());
+  await page.locator('#lightbox .next').click();
+  assert.notEqual(await page.locator('#position').textContent(),before);
+  assert.ok((await page.locator('#caption').textContent()).trim());
+  await page.keyboard.press('Escape');
+  await page.locator('#more').click();
+  assert.equal(await page.locator(gallerySelector).count(),12);
+  await page.locator('#filters button').nth(1).click();
+  const filteredCount=Number(await page.locator('#filters [aria-pressed=true] sup').textContent());
+  assert.equal(await page.locator(gallerySelector).count(),Math.min(6,filteredCount));
+  await page.locator('#filters button').first().click();
+  assert.ok(await page.locator('a[href="tel:+79117982306"]').count());
+  assert.ok(await page.locator('a[href="mailto:skparket@bk.ru"]').count());
+  assert.equal(await page.locator('#consent').isChecked(),false);
+  assert.equal(await page.locator('.agree a').count(),2);
+  assert.equal(await page.locator('.form-privacy').count(),0);
+  await page.locator('#grid .tile .round').first().click();
+  assert.equal(await page.locator('#saved span').textContent(),'1');
+  await page.locator('#picks [data-contact]').click();
+  await page.locator('#chosen img').waitFor();
+  await page.locator('#chosen button[aria-label^="Убрать"]').click();
+  assert.equal(await page.locator('#chosen img').count(),0);
+  assert.equal(await page.locator('#saved span').textContent(),'0');
+  await page.keyboard.press('Escape');
+  await page.locator('#contact [data-contact]').click();
+  assert.ok(await page.locator('#inquiry').isVisible());
+  assert.equal(await page.locator('#estimate').isHidden(),true);
+  await page.keyboard.press('Escape');
+  await first.click();
+  const workNumber=Number(await page.locator('#grid .round').first().getAttribute('data-id'));
+  await page.locator('#use').click();
+  await page.locator('#sk-discuss').click();
+  await page.locator('#chosen img').waitFor();
+  assert.match(await page.locator('#estimate').textContent(),/40 м²/);
+  assert.equal(await page.locator('#consent').isChecked(),false);
+  assert.equal(await page.locator('#consent').evaluate(e=>e.checkValidity()),false);
+  await page.locator('#letter [name="phone"]').fill('+7 000 000-00-00');
+  await page.locator('#letter [name="client"]').fill('SEO mock');
+  await page.locator('#send-request').click();
+  assert.equal(mocks.length,0);
+  await page.locator('#consent').check();
+  await page.locator('#send-request').click();
+  await page.locator('#letter[hidden]').waitFor({state:'attached'});
+  assert.equal(await page.locator('#inquiry-title').textContent(),'Заявка отправлена');
+  assert.equal(mocks.length,1);
+  assert.ok(mocks[0].consent&&mocks[0].consentVersion&&mocks[0].requestId);
+  assert.equal(mocks[0].selection.area,40);
+  assert.equal(mocks[0].phone.replace(/\D/g,''),'70000000000');
+  assert.ok(mocks[0].version!=null);
+  assert.deepEqual(mocks[0].workNumbers,[workNumber]);
+  assert.equal(mocks[0].workIds.length,1);
+  assert.equal(await page.locator('#saved span').textContent(),'0');
+  await page.keyboard.press('Escape');
+ }else{
  await page.locator('#menu').click();
  await page.locator('#works').scrollIntoViewIfNeeded();
  console.log(JSON.stringify({stage:'before-lightbox',checks,errors,galleryCards:await page.locator(gallerySelector).count()}));
@@ -100,12 +220,13 @@ try{
  await page.locator('#phone').fill('+7 000 000-00-00');
  await page.locator('#client-name').fill('SEO mock');
  await page.locator('#contact-form button[type=submit]').click();
- assert.equal(mockedSubmissions,0);
+ assert.equal(mocks.length,0);
  await page.locator('#consent').check();
  await page.locator('#contact-form button[type=submit]').click();
  await page.locator('#contact-form.submitted').waitFor();
- assert.equal(mockedSubmissions,1);
+ assert.equal(mocks.length,1);
  await page.keyboard.press('Escape');
+ }
  assert.deepEqual(errors,[]);
 
  if(!baseline){
@@ -113,8 +234,7 @@ try{
   await page.waitForFunction(()=>{const images=[...document.images].filter(e=>!e.closest('#pf-rail')||e.hasAttribute('src'));for(const e of images)if(e.loading!=='eager')e.loading='eager';return images.length>0&&images.every(e=>e.complete&&e.naturalWidth>0);},{},{timeout:60000});
   const choices=[];
   for(const dpr of [1,2,3]){
-   const mobile=await browser.newContext({viewport:{width:390,height:900},javaScriptEnabled:false,deviceScaleFactor:dpr});
-   await routeCandidate(mobile);await mobile.route(/mc\.yandex\.(ru|com)/,r=>r.abort());
+   const mobile=await auditContext({viewport:{width:390,height:900},javaScriptEnabled:false,deviceScaleFactor:dpr});
    const p=await mobile.newPage();await p.goto(url,{waitUntil:'domcontentloaded'});
    await p.locator('#works').scrollIntoViewIfNeeded();
    const image=p.locator('#real-works-grid .photo-cell img').first();
@@ -123,20 +243,39 @@ try{
    await mobile.close();
   }
   assert.ok(choices.every(x=>x.srcset&&/-(400|800|1200)\.webp/.test(x.currentSrc)));
-  const snapshot=await browser.newContext({javaScriptEnabled:false,viewport:{width:390,height:900}});
-  await routeCandidate(snapshot);await snapshot.route(/mc\.yandex\.(ru|com)/,r=>r.abort());
+  const snapshot=await auditContext({javaScriptEnabled:false,viewport:{width:390,height:900}});
   const nojs=await snapshot.newPage();await nojs.goto(url,{waitUntil:'domcontentloaded'});
   assert.equal(await nojs.locator('#works .gallery-has-photos').count(),4);
   assert.equal(await nojs.locator('#works .gallery-has-photos img').count(),4);
+  if(redesigned){
+   assert.ok(await nojs.locator('#calculator').isVisible());
+   assert.ok((await nojs.locator('#calculator').innerText()).trim());
+   assert.ok(await nojs.locator('#contact a[href="tel:+79117982306"]').isVisible());
+  }
   const staticPriceSection=await nojs.locator('#published-rates').count()>0;
   if(candidate||!process.argv[4])assert.equal(staticPriceSection,false);
   assert.doesNotMatch(await nojs.locator('#works').textContent(),/Здесь будет фото/);
   writeFileSync(out+'/nojs.html',await nojs.content());
   await nojs.screenshot({path:out+'/nojs.png',fullPage:true});await snapshot.close();
-  const failed=await browser.newContext({viewport:{width:390,height:900}});
-  await routeCandidate(failed);await failed.route(/mc\.yandex\.(ru|com)/,r=>r.abort());
+  const failed=await auditContext({viewport:{width:390,height:900}});
   await failed.route('**/api/config',r=>r.abort());await failed.route('**/api/gallery',r=>r.abort());
   const offline=await failed.newPage();await offline.goto(url,{waitUntil:'domcontentloaded'});
+  if(redesigned){
+   await offline.locator('#cookie-decline').click();
+   await offline.locator('#calculator a[href="tel:+79117982306"]').waitFor();
+   assert.equal(await offline.locator('#sk-discuss,#sk-total').count(),0);
+   await offline.locator('#more').waitFor();
+   assert.match(await offline.locator('#grid').textContent(),/Не удалось загрузить работы/);
+   assert.equal(await offline.locator('#more').textContent(),'Загрузить ещё раз');
+   assert.ok(await offline.locator('#saved').isHidden());
+   assert.equal(await offline.locator('#grid img').count(),0);
+   const retry=offline.waitForRequest('**/api/gallery');
+   await offline.locator('#more').click();
+   await retry;
+   await offline.locator('#more').waitFor();
+   assert.ok(await offline.locator('#saved').isHidden());
+   assert.equal(await offline.locator('#grid .tile').count(),0);
+  }else{
   await offline.waitForFunction(()=>document.querySelector('#price')?.textContent==='Расчёт недоступен');
   await offline.locator('#pf-open').waitFor();
   assert.equal(await offline.locator('#pf-rail button').count(),4);
@@ -150,15 +289,18 @@ try{
   assert.ok(await offline.locator('#pf-total').isHidden());
   assert.ok(await offline.locator('#discuss').isDisabled());
   assert.ok((await offline.locator('#price-sub').textContent()).includes('+7 911 798-23-06'));
+  }
   writeFileSync(out+'/api-failure.html',await offline.content());await offline.screenshot({path:out+'/api-failure.png',fullPage:true});await failed.close();
   writeFileSync(out+'/image-choices.json',JSON.stringify(choices,null,2));
-  console.log(JSON.stringify({noJavaScript:{cards:4,images:4,staticPriceSection},apiFailure:{tiles:4,estimateDisabled:true},responsiveChoices:choices}));
+  console.log(JSON.stringify({noJavaScript:{cards:4,images:4,staticPriceSection},apiFailure:{tiles:redesigned?0:4,retry:redesigned,estimateDisabled:true},responsiveChoices:choices}));
  }
 
+ assert.equal(mocks.length,1);
+ assert.deepEqual(errors,[]);
  writeFileSync(out+'/dom.html',await page.content());
  writeFileSync(out+'/checks.json',JSON.stringify({url,checks,errors,galleryImages:await page.locator('#works img').count()},null,2));
  await page.screenshot({path:out+'/mobile.png',fullPage:true});
- console.log(JSON.stringify({url,checks,errors,menu:true,lightbox:true,contacts:true,consent:true,noRealLeadsSubmitted:true,mockedLeadSubmissions:mockedSubmissions},null,2));
+ console.log(JSON.stringify({url,checks,errors,menu:true,lightbox:true,contacts:true,consent:true,noRealLeadsSubmitted:true,mockedLeadSubmissions:mocks.length},null,2));
 }finally{
  if(evidencePage){writeFileSync(out+'/final-dom.html',await evidencePage.content());await evidencePage.screenshot({path:out+'/final-screen.png',fullPage:true});console.log(JSON.stringify({stage:'finally',dialogs:await evidencePage.locator('dialog').evaluateAll(es=>es.map(e=>({id:e.id,open:e.open}))),metadata:await evidencePage.locator('head meta,head link[rel=canonical]').evaluateAll(es=>es.map(e=>e.outerHTML))}));}
  await browser.close()

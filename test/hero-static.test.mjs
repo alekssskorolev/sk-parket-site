@@ -12,8 +12,8 @@ test('published HTML exposes only local eager hero sources and media preloads, n
  const html=read('docs/index.html');assert.ok(html.includes('hero-static'));assert.ok(!/<script[^>]+src="[^\"]*hero\.js/.test(html));
  assert.equal((html.match(/rel="preload" as="image"/g)||[]).length,2);
  for(const device of ['desktop','mobile'])assert.ok(html.includes(snapshot.images[device].src));
- assert.ok(/class="hero-background"[^>]*loading="eager"[^>]*fetchpriority="high"/.test(html));
- assert.ok(!html.includes(HERO_ORIGIN+'/api/gallery?view=hero'));assert.ok(html.includes('container-type:size'));
+ assert.ok(/<img[^>]*loading="eager"[^>]*fetchpriority="high"/.test(html));
+ assert.ok(!html.includes(HERO_ORIGIN+'/api/gallery?view=hero'));assert.equal((html.match(/<picture class="scene/g)||[]).length,3);
 });
 test('static renderer uses the shared overlay and keeps both independently published settings',()=>{
  const html=renderHero(read('public/index.html'),snapshot);

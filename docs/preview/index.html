@@ -8,8 +8,9 @@
 <meta name="description" content="Выберите рисунок по фотографиям работ и рассчитайте стоимость штучного паркета с материалами и укладкой. Бригада Сергея Королёва в Санкт-Петербурге.">
 <meta name="theme-color" content="#221912"><meta property="og:image" content="../assets/sk-preview/cover.webp">
 <link rel="icon" href="../assets/sk-preview/icon.svg"><link rel="preload" href="../assets/sk-preview/manrope.woff" as="font" type="font/woff" crossorigin>
-<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="calc.css">
-<script defer src="gallery.js"></script><script defer src="public.js"></script><script defer src="calc.js"></script><script defer src="main.js"></script>
+<link rel="stylesheet" href="style.css?v=10"><link rel="stylesheet" href="calc.css">
+<script defer src="gallery.js"></script><script defer src="public.js"></script><script defer src="calc.js"></script><script defer src="main.js?v=10"></script>
+<link rel="stylesheet" href="preferences.css"><script defer src="preferences.js"></script>
 </head>
 <body>
 <a class="skip" href="#content">К содержанию</a>
@@ -29,7 +30,7 @@
 
 <div class="wrap intro" id="content"><p class="eyebrow">Санкт-Петербург</p>
 <h1>Укладка штучного<br>паркета под ключ</h1>
-<p class="sub">Подберём, закупим и привезём паркет с необходимыми материалами под ваш бюджет. Подготовим основание, выполним укладку и финишную обработку с контролем качества и гарантией.</p>
+<p class="sub">Подберём, закупим и привезём паркет с необходимыми материалами под ваш бюджет. Подготовим основание и выполним укладку под ключ с контролем качества и гарантией.</p>
 <div class="actions"><a class="btn ivory" href="#cost"><svg viewBox="0 0 24 24"><rect x="4.5" y="2" width="15" height="20" rx="2"/><path d="M8 6.5h8M8 11h.1m3.9 0h.1m3.9 0h.1M8 14.5h.1m3.9 0h.1m3.9 0V18M8 18h.1m3.9 0h.1"/></svg>Рассчитать стоимость</a></div></div>
 <div class="wrap slider" role="group" aria-label="Фотографии паркета"><div class="progress"><span id="number">01</span><div class="track"><i></i></div><span>03</span></div>
 <div class="scene-controls"><button id="scene-pattern" title="Выбрать рисунок в калькуляторе"><svg id="motif" viewBox="0 0 36 36"></svg><span aria-live="polite">Ёлка</span></button><button class="round prev" aria-label="Предыдущая фотография"><svg><use href="#arrow"/></svg></button><button class="round next" aria-label="Следующая фотография"><svg><use href="#arrow"/></svg></button></div></div>
@@ -53,7 +54,8 @@
 <div class="portrait"><img width="1013" height="1553" loading="lazy" src="../assets/sk-preview/sergey.webp" alt="Сергей Королёв с паркетно-шлифовальной машиной"></div>
 <div class="bio">
 <h2>25 лет опыта в укладке паркета</h2>
-<p id="master">Основатель проекта и руководитель бригады — Сергей Королев. Собственноручно выполнил более 1000 укладок за 25 лет. Он лично проверяет качество работ на каждом этапе. С ним вы напрямую обсуждаете рисунок укладки, материалы и смету.</p>
+<p id="master">Основатель проекта и руководитель бригады — Сергей Королев.</p>
+<p>Собственноручно выполнил более 1000 укладок за 25 лет. Он лично проверяет качество работ на каждом этапе. С ним вы напрямую обсуждаете рисунок укладки, материалы и смету.</p>
 <p class="eyebrow" id="stages">Этапы работ</p>
 <ol aria-labelledby="stages" class="steps" role="list">
 <li><h3>Осмотр и замер</h3><p>Измерим площадь, проверим ровность и влажность основания. <strong>Выезд в пределах КАД бесплатный.</strong></p></li>
@@ -72,7 +74,7 @@
 <details id="agreement"><summary>Что согласуем до начала работ?</summary><p>Выберем рисунок, сорт паркета и финишное покрытие. В договоре закрепим перечень работ и материалов, стоимость, сроки, порядок оплаты и условия гарантии. Отдельно укажем, что закупаем мы и что предоставляете вы.</p></details>
 <details id="payment"><summary>Как проходит оплата?</summary><p>Вы оплачиваете каждый этап после его завершения. Порядок оплаты паркета и других материалов согласуем до закупки и укажем в договоре.</p></details>
 <details><summary>Сколько времени займёт укладка?</summary><p>Срок зависит от площади, состояния основания, сложности рисунка и времени высыхания клея и лака. После осмотра согласуем график и скажем, когда можно будет ходить по полу и заносить мебель.</p></details>
-<details id="warranty"><summary>Как действует гарантия на качество работ?</summary><p><strong>Гарантия на работы действует 3 года.</strong> Условия закрепляем в договоре. Если возникнет проблема, свяжитесь с Сергеем. Договоримся об осмотре и выясним причину.</p><p>Гарантия покрывает ошибки при креплении фанеры, укладке паркета и нанесении лака. Например, если плашки отклеились из-за нарушения технологии укладки. Естественный износ покрытия и царапины при эксплуатации в гарантию на работы не входят.</p></details>
+<details id="warranty"><summary>Как действует гарантия на качество работ?</summary><p><strong>Гарантия на работы действует 3 года.</strong> Условия закрепляем в договоре. Если возникнет проблема, свяжитесь с Сергеем. Договоримся об осмотре и выясним причину.</p><p>Гарантия покрывает ошибки при креплении фанеры, укладке паркета и нанесении лака. Например, если плашки отклеились из-за нарушения технологии укладки. Естественный износ покрытия и царапины при эксплуатации в гарантию на работы не входят.</p><p>Предоставляемая гарантия не ограничивает права заказчика, предусмотренные законодательством Российской Федерации о защите прав потребителей.</p></details>
 <details><summary>Что входит в стоимость под ключ?</summary><p>В смете отдельно указаны паркет, расходные материалы и работа мастеров. Раскройте любой из трёх разделов, чтобы увидеть количество и стоимость каждой позиции.</p></details>
 <details><summary>Что может оплачиваться отдельно?</summary><p>Доставку и подъём укажем отдельными строками. Если нужно снять старое покрытие, отремонтировать или выровнять основание, установить плинтусы или вывезти мусор, заранее согласуем объём и стоимость этих работ.</p></details>
 <details><summary>Когда я узнаю точную стоимость?</summary><p>После осмотра и выбора материалов. Мастер проверит ровность, прочность и влажность основания. Затем согласуем смету и зафиксируем цену в договоре. <strong>Выезд в пределах КАД бесплатный.</strong></p></details>
@@ -90,16 +92,20 @@
 </svg>Санкт-Петербург</p>
 <a class="tel" href="tel:+79117982306">+7 911 798-23-06</a><a href="mailto:skparket@bk.ru">skparket@bk.ru</a>
 <span>Ежедневно с 10:00 до 20:00</span></div></div>
-<div class="foot-bottom"><a class="logo" href="#home" aria-label="SK Паркет, главная"><svg viewBox="0 0 40 38" aria-hidden="true"><path fill="currentColor" d="M1 10 19 0v7L1 17zm0 10L19 10v7L1 27zm0 10 18-10v7L1 37zm21-20 17 9.5v7L22 17zm0 10 17 9.5v7L22 27zM22 0l17 9.5v7L22 7z"/></svg>SK Паркет</a><p class="legal">© 2026 ИП Королев Алексей Сергеевич<br><span>ИНН 781699104994</span> <span>ОГРНИП 312784731800668</span></p><div class="documents"><a href="https://skparket.ru/privacy.html" target="_blank" rel="noopener">Политика конфиденциальности</a><a href="https://skparket.ru/consent.html" target="_blank" rel="noopener">Согласие на обработку персональных данных</a></div><a class="to-top" href="#home">Наверх <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V3M5 10l7-7 7 7"/></svg></a></div></div></footer>
+<div class="foot-bottom"><a class="logo" href="#home" aria-label="SK Паркет, главная"><svg viewBox="0 0 40 38" aria-hidden="true"><path fill="currentColor" d="M1 10 19 0v7L1 17zm0 10L19 10v7L1 27zm0 10 18-10v7L1 37zm21-20 17 9.5v7L22 17zm0 10 17 9.5v7L22 27zM22 0l17 9.5v7L22 7z"/></svg>SK Паркет</a><p class="legal">© 2026 ИП Королев Алексей Сергеевич<br><span>ИНН 781699104994</span> <span>ОГРНИП 312784731800668</span><br>Межрайонная ИФНС России № 15 по Санкт-Петербургу</p><div class="documents"><a href="https://skparket.ru/privacy.html" target="_blank" rel="noopener">Политика конфиденциальности</a><a href="https://skparket.ru/consent.html" target="_blank" rel="noopener">Согласие на обработку персональных данных</a><button type="button" id="cookie-settings">Настройки cookies</button></div><a class="to-top" href="#home">Наверх <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V3M5 10l7-7 7 7"/></svg></a></div></div></footer>
 
 <dialog id="mobile" aria-label="Навигация"><button class="round close" aria-label="Закрыть"><svg><use href="#cross"/></svg></button><a class="logo" href="#home" aria-label="SK Паркет, главная"><svg viewBox="0 0 40 38" aria-hidden="true"><path fill="currentColor" d="M1 10 19 0v7L1 17zm0 10L19 10v7L1 27zm0 10 18-10v7L1 37zm21-20 17 9.5v7L22 17zm0 10 17 9.5v7L22 27zM22 0l17 9.5v7L22 7z"/></svg>SK Паркет</a><nav><a href="#works">Наши работы</a><a href="#cost">Стоимость</a><a href="#process">Этапы работ</a><a href="#faq">Вопросы</a><a href="#contact">Контакты</a></nav><a class="tel" href="tel:+79117982306">+7 911 798-23-06</a><button class="btn" data-contact>Заказать звонок</button></dialog>
 <dialog id="lightbox" aria-label="Просмотр работы"><button class="round close" aria-label="Закрыть"><svg><use href="#cross"/></svg></button><div class="stage"><button class="round prev" aria-label="Предыдущая фотография"><svg><use href="#arrow"/></svg></button><button class="round next" aria-label="Следующая фотография"><svg><use href="#arrow"/></svg></button><img id="large" alt=""></div><div class="caption"><div><span id="position"></span><h3 id="caption"></h3></div><div><button id="like" class="outline"><svg><use href="#heart"/></svg><span>Выбрать</span></button><button id="use" class="btn ivory">К расчёту</button></div></div></dialog>
 <dialog id="inquiry" aria-labelledby="inquiry-title"><button class="round close" aria-label="Закрыть"><svg><use href="#cross"/></svg></button><p class="eyebrow">SK Паркет</p><h2 id="inquiry-title">Заказать звонок</h2>
-<form id="letter"><p id="estimate" hidden></p><div id="chosen"></div>
+<form id="letter" class="ym-disable-keys"><p id="estimate" hidden></p><div id="chosen"></div>
 <label>Имя<input name="client" autocomplete="name" required maxlength="60" pattern=".*\S.*" placeholder="Как к вам обращаться"></label>
-<label>Телефон<input type="tel" name="phone" autocomplete="tel" required maxlength="24" placeholder="+7 999 000-00-00"></label>
+<label>Телефон<input type="tel" name="phone" value="+7" inputmode="tel" autocomplete="tel" required maxlength="24" placeholder="+7 999 000-00-00"></label>
 <label>Комментарий<textarea rows="2" name="memo" maxlength="500" placeholder="Адрес, сроки, пожелания"></textarea></label>
 <label class="agree"><input type="checkbox" id="consent" name="consent" required><span>Даю <a href="https://skparket.ru/consent.html" target="_blank" rel="noopener">согласие на обработку персональных данных</a> в соответствии с <a href="https://skparket.ru/privacy.html" target="_blank" rel="noopener">политикой конфиденциальности</a>.</span></label>
 <button class="btn" id="send-request" type="submit">Заказать звонок</button>
 </form><div id="form-message" role="status" tabindex="-1" hidden></div></dialog>
+<aside id="cookie-notice" hidden aria-label="Настройки аналитики">
+<p>Сайт использует cookies и Яндекс.Метрику для аналитики и стабильной работы. Подробнее в <a href="https://skparket.ru/privacy.html" target="_blank" rel="noopener">Политике конфиденциальности</a>.</p>
+<div><button type="button" id="cookie-ok">Принять</button><button type="button" id="cookie-decline">Отклонить</button></div>
+</aside>
 </body></html>
