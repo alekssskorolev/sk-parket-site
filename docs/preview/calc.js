@@ -7,7 +7,7 @@
     root.setAttribute('aria-busy','true');
     root.innerHTML='<p>Загружаем стоимость работ и материалов…</p>';
     window.setPattern=name=>{choice=name};
-    Promise.all([window.skPublic.state,import('../engine.js')]).catch(()=>[null]).then(([data,engine])=>{
+    Promise.all([window.skPublic?.state,import('../engine.js')]).catch(()=>[null]).then(([data,engine])=>{
       try{
         if(!data)throw Error('Нет данных');
         mount(data.config,engine);
@@ -30,8 +30,8 @@
   const order=['herringbone','straight','checker','weave','custom','pattern-undecided'];
   const captions={'Индивидуальный рисунок':'Свой узор','Пока не определился':'Не знаю','Английская ёлка':'Ёлка'};
   const patterns=active.sort((a,b)=>(order.indexOf(a.id)+7)%7-(order.indexOf(b.id)+7)%7)
-    .map(p=>[p.id,Object.hasOwn(captions,p.name)?captions[p.name]:p.name]);
-  const fmt = n => Math.round(n).toLocaleString('ru-RU').replaceAll(' ',' ');
+    .map(p=>[p.id,Object.prototype.hasOwnProperty.call(captions,p.name)?captions[p.name]:p.name]);
+  const fmt = n => Math.round(n).toLocaleString('ru-RU').replace(/\u00a0/g,' ');
   const amount = ([min,max]) => min === max ? fmt(min)+' ₽' : fmt(min)+' – '+fmt(max)+' ₽';
   const defaults = rates.presets.find(x => x.isDefault && x.active);
   const get = id => root.querySelector('#sk-'+id);
@@ -117,7 +117,7 @@
     get('preset').value = preset ? preset.id : 'manual';
     summary = '';
     if (!valid) {
-      groups.replaceChildren();
+      groups.textContent='';
       get('caption').textContent='Площадь не указана';
       get('total').textContent='—';
       get('meter').textContent='';
@@ -177,8 +177,8 @@
   window.estimateSelection = () => summary && lastSelection ? {...lastSelection} : null;
   window.estimateText = () => summary;
   window.setPattern = name => {
-    const value = String(name).toLowerCase().replaceAll('ё','е');
-    const id = patterns.find(([key,text])=>key===value||value.includes(text.toLowerCase().replaceAll('ё','е')))?.[0];
+    const value = String(name).toLowerCase().replace(/ё/g,'е');
+    const id = patterns.find(([key,text])=>key===value||value.includes(text.toLowerCase().replace(/ё/g,'е')))?.[0];
     if(!id&&!patterns.some(([k])=>k==='custom'))return;
     setRadio(id||'custom');
     update();

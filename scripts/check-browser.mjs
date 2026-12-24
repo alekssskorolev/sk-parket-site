@@ -37,6 +37,50 @@ async function routeCandidate(context){
  });
 }
 const browser=await chromium.launch({headless:true});
+// Reproduce the missing APIs and CSS features seen in older mobile browsers.
+async function checkMobileFallbacks(){
+ const phone=await auditContext({viewport:{width:360,height:728},deviceScaleFactor:2.4,isMobile:true,hasTouch:true});
+ try{
+  await phone.addInitScript(()=>{
+   delete AbortSignal.timeout;delete window.structuredClone;delete Crypto.prototype.randomUUID;
+   delete Object.hasOwn;delete String.prototype.replaceAll;
+  });
+  const mobile=await phone.newPage(),errors=[];
+  mobile.on('pageerror',err=>errors.push(err.message));
+  // Exercise fallback declarations against candidate stylesheets before release.
+  if(candidate)await mobile.route(/\/preview\/(?:style|calc)\.css(?:\?.*)?$/,route=>{
+   const file=new URL('../docs'+new URL(route.request().url()).pathname,import.meta.url);
+   const body=readFileSync(file,'utf8')
+    .replace(/(?:min-|max-)?height:[^;{}]*[ds]vh[^;{}]*;?/g,'')
+    .replace(/aspect-ratio:[0-9.\/]+(?=[;}])/g,'')
+    .replaceAll('@supports not (aspect-ratio:1/1)','@media all')
+    .replaceAll('@supports not (container-type:inline-size)','@media all')
+    .replaceAll('@container','@unsupported-container');
+   return route.fulfill({contentType:'text/css',body});
+  });
+  await mobile.goto(url,{waitUntil:'domcontentloaded'});
+  await mobile.locator('#cookie-decline').click();
+  await mobile.locator('#sk-area').waitFor({timeout:45000});
+  await mobile.locator('#grid .tile .photo').first().waitFor({timeout:45000});
+  await mobile.evaluate(()=>document.fonts.ready);
+  const bounds=await mobile.evaluate(()=>{
+   const el=s=>document.querySelector(s),rect=s=>el(s).getBoundingClientRect();
+   return {title:getComputedStyle(el('h1')).color,background:getComputedStyle(el('h1')).backgroundImage,
+    header:rect('.mast').width,portraitOffset:rect('.portrait img').top-rect('.portrait').top,
+    sceneOffset:rect('.scene.shown img').top-rect('.hero').top,overflow:document.documentElement.scrollWidth-innerWidth,
+    cards:el('.sk-patterns').children.length,amount:el('#sk-total').textContent};
+  });
+  console.log('Mobile compatibility',bounds);
+  assert.equal(bounds.header,360);assert.ok(bounds.overflow<=0);assert.ok(Math.abs(bounds.portraitOffset)<1);
+  assert.ok(Math.abs(bounds.sceneOffset)<1);assert.equal(bounds.background,'none');assert.doesNotMatch(bounds.title,/transparent|, 0\)$/);
+  assert.match(bounds.amount,/₽/);assert.ok(bounds.cards>0);
+  await mobile.locator('#sk-area').fill('37');
+  assert.notEqual(await mobile.locator('#sk-total').textContent(),bounds.amount);
+  await mobile.locator('#sk-area').scrollIntoViewIfNeeded();
+  await mobile.waitForSelector('.mast.scrolled');
+  assert.deepEqual(errors,[]);
+ }finally{await phone.close()}
+}
 let evidencePage;
 try{
  const context=await auditContext(),page=await context.newPage(),errors=[];
@@ -51,6 +95,7 @@ try{
  const gallerySelector=redesigned?'#grid .tile .photo':baseline?'#works-track .gallery-has-photos':'#pf-rail button';
  await page.locator(gallerySelector).first().waitFor({state:'attached',timeout:45000});
  if(redesigned){
+  if(candidate||!process.argv[4])await checkMobileFallbacks();
   const lazy=await page.locator('#grid img').evaluateAll(es=>es.map(e=>e.loading));
   assert.equal(lazy.length,6,'Limit first render to six works');
   assert.ok(lazy.every(m=>m==='lazy'),'Gallery images must be lazy');

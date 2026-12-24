@@ -3,9 +3,22 @@
 (()=>{
  const origin='https://d5dbi82cmvjpt86kth9a.d8epmcec.apigw.yandexcloud.net';
  const live=location.origin==='https://skparket.ru'&&!window.localMedia;
- const request=(path,options={})=>{
+ // engine.js only clones the JSON config returned by the gateway.
+ if(typeof window.structuredClone!=='function'){
+  window.structuredClone=value=>JSON.parse(JSON.stringify(value));
+ }
+ const request=async(path,options={})=>{
   if(!live||!['/api/leads','/api/config','/api/gallery'].includes(path))throw Error('Недоступный адрес');
-  return fetch(origin+path,{...options,credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(path==='/api/leads'?45000:12000)})
+  const ms=path==='/api/leads'?45000:12000;
+  const init={...options,credentials:'omit',cache:'no-store'};
+  if(window.AbortSignal&&typeof window.AbortSignal.timeout==='function'){
+   return fetch(origin+path,{...init,signal:window.AbortSignal.timeout(ms)})
+  }
+  // Chromium 84 supports AbortController, but not AbortSignal.timeout.
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),ms);
+  try{return await fetch(origin+path,{...init,signal:controller.signal})}
+  finally{clearTimeout(timer)}
  };
  const state=live?request('/api/config').then(async res=>{
   if(!res.ok)throw Error('Не удалось получить цены');

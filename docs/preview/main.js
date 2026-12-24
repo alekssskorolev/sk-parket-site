@@ -118,7 +118,7 @@ async function loadGallery(){
 }
 function render(append=false){
  $$('#filters button').forEach((b,i)=>b.setAttribute('aria-pressed',mode===filters[i]));
- let list=filter(mode);if(!append)grid.replaceChildren();
+ let list=filter(mode);if(!append)grid.textContent='';
  for(const item of list.slice(grid.children.length,limit)){
   const tile=document.createElement('article');tile.className='tile';
   tile.innerHTML='<button class="photo"><div><img loading="lazy" decoding="async" alt=""></div><span></span></button><button class="round" data-id="'+item.n+'">'+heart+'</button>';
@@ -153,7 +153,7 @@ box.addEventListener('close',()=>{if(mode==='Выбрано')render()});
 $('#use').onclick=()=>{if(!chosen.has(current.n))toggle(current.n);box.close();estimate(categoryFor(current))};
 loadGallery();
 function thumbs(){
- $('#chosen').replaceChildren();for(let n of chosen){
+ $('#chosen').textContent='';for(let n of chosen){
   const b=document.createElement('button');b.type='button';b.setAttribute('aria-label','Убрать фото № '+n);
   const image=document.createElement('img');image.src=byNumber.get(n).thumb;image.alt='№ '+n;b.append(image);
   b.onclick=()=>{toggle(n);thumbs();if(!summary&&!chosen.size)$('#inquiry-title').textContent=send.textContent='Заказать звонок'};$('#chosen').append(b)
@@ -239,7 +239,7 @@ async function trackConfirmed(id,source){
  function send(){
   const sourceKey='skparket:metrika:lead_source:'+id;
   let saved=leadSources.get(id);
-  try{saved||=localStorage.getItem(sourceKey)}catch{}
+  try{if(!saved)saved=localStorage.getItem(sourceKey)}catch{}
   if(saved!=='calculator'&&saved!=='callback')saved=source;
   for(const name of [saved+'_lead_saved','lead_saved']){
    const key='skparket:metrika:'+name+':'+id;
@@ -256,6 +256,14 @@ async function trackConfirmed(id,source){
  }catch{}
 }
 letter.addEventListener('input',()=>message.hidden=true);
+function newRequestId(){
+ if(typeof crypto.randomUUID==='function')return crypto.randomUUID();
+ const bytes=crypto.getRandomValues(new Uint8Array(16));
+ bytes[6]=(bytes[6]&15)|64;
+ bytes[8]=(bytes[8]&63)|128;
+ const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-')
+}
 letter.onsubmit=async e=>{
  e.preventDefault();if(pending)return;
  formatNumber();
@@ -264,7 +272,7 @@ letter.onsubmit=async e=>{
   phone.setCustomValidity('Введите номер с десятью цифрами после +7.');phone.reportValidity();return
  }
  if(!consent.checked){consent.reportValidity();return}
- if(!window.skPublic.live){
+ if(!window.skPublic?.live){
   notice('Это предпросмотр. Данные остались на вашем устройстве, заявка не отправлена.',true);return
  }
  if(chosen.size>50){notice('К одной заявке можно приложить до 50 работ. Уберите лишние фотографии.');return}
@@ -283,7 +291,7 @@ letter.onsubmit=async e=>{
   payload.workNumbers=[...chosen];payload.workIds=payload.workNumbers.map(n=>byNumber.get(n).id)
  }
  const body=JSON.stringify(payload);
- if(request?.body!==body)request={body,id:crypto.randomUUID()};
+ if(request?.body!==body)request={body,id:newRequestId()};
  payload.requestId=request.id;
  const previous=send.textContent;
  pending=true;send.textContent='Отправляем…';message.hidden=true;
