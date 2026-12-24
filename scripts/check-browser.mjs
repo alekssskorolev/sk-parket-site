@@ -125,6 +125,19 @@ try{
   assert.match(price20,/₽/);assert.notEqual(price20,price40);assert.match(price40,/₽/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), 'Overflow at '+width);
   if(redesigned){
+   if(width>990){
+    const rows=await page.evaluate(async()=>{
+     await document.fonts.ready;
+     const tops=selector=>Array.from(document.querySelectorAll(selector),e=>e.getBoundingClientRect().top);
+     return [tops('.foot-bottom .legal > span'),tops('.foot-bottom .documents > *')];
+    });
+    for(const column of rows)assert.equal(column.length,3,'Footer rows at '+width);
+    const [legal,documents]=rows;
+    legal.forEach((y,i)=>{
+     assert.ok(Math.abs(y-documents[i])<1,'Footer alignment at '+width+', row '+(i+1));
+     if(i)assert.ok(y>legal[i-1]&&documents[i]>documents[i-1],'Distinct footer rows at '+width);
+    });
+   }
    const [left,right]=await page.locator('#grid .photo div').evaluateAll(async es=>{
     await document.fonts.ready;
     return es.slice(0,2).map(e=>{const {width,height,top,left}=e.getBoundingClientRect();return {width,height,top,left}});

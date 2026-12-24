@@ -94,8 +94,17 @@ footer h2{margin:20px 0 32px}
 .direct span{font-size:.875rem;color:#d9d9ce;margin-top:12px}
 .foot-bottom{border-top:1px solid #ffffff30;margin-top:72px;padding-top:32px;display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:clamp(24px,4vw,80px);font-size:.875rem;line-height:1.57;color:#d9d9ce}
 .foot-bottom .logo{color:white}
-.legal span{display:inline-block}
-.legal span+span:before{content:"·";padding-right:4px}
+.legal>span{display:block}
+.legal span span{display:inline-block}
+@media(min-width:991px){
+ .foot-bottom{row-gap:6px}
+ .legal,.documents{display:grid;align-self:start;row-gap:6px}
+ @supports(grid-template-rows:subgrid){
+  .foot-bottom>*{grid-row:1 / span 3}
+  .legal,.documents{align-self:stretch;grid-template-rows:subgrid;align-items:start}
+ }
+}
+.legal span span+span:before{content:"·";padding-right:4px}
 .to-top{display:inline-flex;align-items:center;gap:8px;min-height:44px}
 .to-top svg{width:18px;height:18px}
 @media(max-width:1100px){
@@ -130,7 +139,7 @@ footer h2{margin:20px 0 32px}
 }
 @media(max-width:365px){
  .legal span{display:block}
- .legal span+span:before{content:none}
+ .legal span span+span:before{content:none}
 }
 body:has(dialog[open]){overflow:hidden}dialog{margin:auto;background:var(--paper);color:var(--ink);border:0;overscroll-behavior:contain;max-width:94vw;max-height:92vh;max-height:92dvh}
 dialog::backdrop{background:#10150ec4;backdrop-filter:blur(12px)}
