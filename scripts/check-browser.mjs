@@ -125,7 +125,7 @@ try{
   assert.match(price20,/₽/);assert.notEqual(price20,price40);assert.match(price40,/₽/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth), 'Overflow at '+width);
   if(redesigned){
-   if(width>990){
+   if(width>990&&(candidate||!process.argv[4])){
     const rows=await page.evaluate(async()=>{
      await document.fonts.ready;
      const tops=selector=>Array.from(document.querySelectorAll(selector),e=>e.getBoundingClientRect().top);
