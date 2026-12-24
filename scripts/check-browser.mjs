@@ -284,15 +284,16 @@ try{
    p.on('response',r=>{if(r.url().includes('/assets/seo/'))console.log('Static photo',dpr,r.status(),r.url())});
    p.on('requestfailed',r=>{if(r.url().includes('/assets/seo/'))console.log('Photo error',dpr,r.failure(),r.url())});
    const image=p.locator('#real-works-grid .photo-cell img').first();
-   for(let attempt=0;attempt<2;attempt++){
-    await p.goto(url,{waitUntil:'domcontentloaded'});
-    await image.waitFor();
-    await image.scrollIntoViewIfNeeded();
-    await p.waitForFunction(()=>document.querySelector('#real-works-grid img')?.complete,null,{timeout:30000});
-    const state=await image.evaluate(e=>({src:e.currentSrc,width:e.naturalWidth}));
-    console.log('Static gallery',dpr,attempt,state);
-    if(state.width>0)break;
-    assert.equal(attempt,0,'Static gallery image failed twice: '+state.src);
+   await p.goto(url,{waitUntil:'domcontentloaded'});
+   await image.waitFor();
+   await image.scrollIntoViewIfNeeded();
+   // Poll from Node. Page animation callbacks can stall when scripting is disabled.
+   const deadline=Date.now()+30000;
+   for(;;){
+    const state=await image.evaluate(e=>({src:e.currentSrc,width:e.naturalWidth,complete:e.complete}));
+    if(state.width>0&&state.complete)break;
+    assert.ok(Date.now()<deadline,'Static gallery image unavailable: '+JSON.stringify(state));
+    await new Promise(resolve=>setTimeout(resolve,100));
    }
    choices.push(await image.evaluate(e=>({dpr:devicePixelRatio,cssWidth:e.getBoundingClientRect().width,currentSrc:e.currentSrc,srcset:e.srcset})));
    await mobile.close();
