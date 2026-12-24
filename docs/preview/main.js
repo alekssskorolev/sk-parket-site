@@ -118,7 +118,11 @@ async function loadGallery(){
 }
 function render(append=false){
  $$('#filters button').forEach((b,i)=>b.setAttribute('aria-pressed',mode===filters[i]));
- let list=filter(mode);if(!append)grid.textContent='';
+ let list=filter(mode);
+ if(!append){
+  if(typeof grid.replaceChildren==='function')grid.replaceChildren();
+  else grid.textContent='';
+ }
  for(const item of list.slice(grid.children.length,limit)){
   const tile=document.createElement('article');tile.className='tile';
   tile.innerHTML='<button class="photo"><div><img loading="lazy" decoding="async" alt=""></div><span></span></button><button class="round" data-id="'+item.n+'">'+heart+'</button>';
