@@ -116,10 +116,43 @@ async function loadGallery(){
  }
  render();deepLink()
 }
+// Keep the first screen free of offscreen downloads. After the first scroll
+// request nearby rows in advance, without preloading the entire catalog.
+const waitingPhotos=new Map();
+let tileObserver=null,hasScrolled=window.scrollY>0;
+function loadTile(pic){
+ const item=waitingPhotos.get(pic);
+ if(!item)return;
+ waitingPhotos.delete(pic);
+ if(tileObserver)tileObserver.unobserve(pic);
+ pic.onerror=()=>{
+  pic.onerror=null;
+  if(pic.isConnected)pic.src=item.thumb
+ };
+ pic.src=item.main
+}
+function observePhotos(margin){
+ if(tileObserver)tileObserver.disconnect();
+ tileObserver=new IntersectionObserver(entries=>{
+  for(const entry of entries)if(entry.isIntersecting)loadTile(entry.target)
+ },{rootMargin:margin+'px 0px'});
+ for(const pic of waitingPhotos.keys())tileObserver.observe(pic)
+}
+function startAhead(){
+ if(!(window.scrollY>0))return;
+ hasScrolled=true;
+ window.removeEventListener('scroll',startAhead);
+ if(tileObserver)observePhotos(440);
+ else for(const pic of waitingPhotos.keys())loadTile(pic)
+}
+if(typeof IntersectionObserver==='function')observePhotos(hasScrolled?440:0);
+if(!hasScrolled)window.addEventListener('scroll',startAhead,{passive:true});
 function render(append=false){
  $$('#filters button').forEach((b,i)=>b.setAttribute('aria-pressed',mode===filters[i]));
  let list=filter(mode);
  if(!append){
+  if(tileObserver)tileObserver.disconnect();
+  waitingPhotos.clear();
   if(typeof grid.replaceChildren==='function')grid.replaceChildren();
   else grid.textContent='';
  }
@@ -127,11 +160,12 @@ function render(append=false){
   const tile=document.createElement('article');tile.className='tile';
   tile.innerHTML='<button class="photo"><div><img loading="lazy" decoding="async" alt=""></div><span></span></button><button class="round" data-id="'+item.n+'">'+heart+'</button>';
   const pic=tile.querySelector('img');
-  pic.src=item.thumb;
-  pic.onerror=()=>{pic.onerror=null;pic.src=item.main};
+  waitingPhotos.set(pic,item);
   tile.querySelector('span').textContent=item.title;
   tile.firstChild.onclick=()=>{current=item;slide(0);show(box)};
-  tile.lastChild.onclick=()=>toggle(item.n);grid.append(tile)
+  tile.lastChild.onclick=()=>toggle(item.n);grid.append(tile);
+  if(tileObserver)tileObserver.observe(pic);
+  else if(hasScrolled||pic.getBoundingClientRect().top<window.innerHeight)loadTile(pic)
  }
  if(!list.length){grid.innerHTML='<p style="grid-column:1/-1">Нажмите на сердце на фотографии, чтобы собрать подборку для мастера.</p>';$('#more').textContent='Все работы'}
  else $('#more').textContent='Показать ещё';
@@ -149,7 +183,13 @@ function slide(n){
  $('#position').textContent=categoryFor(current)+' · № '+current.n+' · '+(index+1)+' из '+browse.length;
  $('#caption').textContent=current.title;
  $$('.stage .round').forEach(b=>b.hidden=browse.length<2);
- for(let j of [-1,1]){const next=new Image();next.src=browse[(index+j+browse.length)%browse.length].full;}
+ const network=window.navigator?.connection;
+ if(browse.length>1&&!network?.saveData&&!['slow-2g','2g','3g'].includes(network?.effectiveType)){
+  for(const j of browse.length===2?[1]:[-1,1]){
+   const next=new Image();next.fetchPriority='low';
+   next.src=browse[(index+j+browse.length)%browse.length].full
+  }
+ }
  update()
 }
 controls('#lightbox',slide);$('#like').onclick=()=>toggle(current.n);

@@ -37,15 +37,62 @@ async function routeCandidate(context){
  });
 }
 const browser=await chromium.launch({headless:true});
+// Measure real responses on the existing pages. Do not refetch images for sizing.
+const checkNewGrid=candidate||!process.argv[4];
+function monitorGrid(page){
+ const sizes=[],bytes=[];
+ const variant=value=>{
+  const u=new URL(value);
+  return u.pathname.startsWith('/api/gallery/images/')?u.searchParams.get('size'):null;
+ };
+ const request=req=>{
+  const size=variant(req.url());
+  if(size&&req.method()==='GET')sizes.push(size)
+ };
+ const response=res=>{
+  if(variant(res.url())==='main'&&res.ok())bytes.push(res.body().then(body=>body.length,()=>null))
+ };
+ page.on('request',request);page.on('response',response);
+ return async()=>{
+  await page.evaluate(async()=>{
+   await document.fonts.ready;
+   await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+  });
+  const viewport=page.viewportSize();
+  assert.equal(await page.evaluate(()=>scrollY),0,'Initial gallery check must precede scrolling');
+  assert.deepEqual(sizes,[],'No offscreen photos during hero load');
+  const tiles=page.locator('#grid img');
+  assert.equal(await tiles.count(),6);
+  await tiles.first().scrollIntoViewIfNeeded();
+  await tiles.last().scrollIntoViewIfNeeded();
+  await page.waitForFunction(()=>[...document.querySelectorAll('#grid img')].every(el=>el.complete&&el.naturalWidth>0),null,{timeout:45000});
+  const dimensions=await tiles.evaluateAll(images=>images.map(img=>({
+   size:new URL(img.currentSrc).searchParams.get('size'),width:img.naturalWidth,height:img.naturalHeight
+  })));
+  for(const {size,width,height} of dimensions){
+   assert.equal(size,'main');
+   assert.ok(width>0&&height>0&&Math.max(width,height)<=1200,'Unexpected gallery size');
+  }
+  assert.ok(dimensions.some(x=>Math.max(x.width,x.height)>320),'Gallery should not contain only thumbnails');
+  assert.deepEqual(sizes,Array(6).fill('main'),'One main request per tile, no full photos before opening');
+  const lengths=await Promise.all(bytes);
+  const totalBytes=lengths.length===6&&lengths.every(n=>n>0)?lengths.reduce((a,b)=>a+b,0):null;
+  const report={viewport,dimensions,totalBytes};
+  console.log('Gallery transfer',JSON.stringify(report));
+  writeFileSync(out+'/gallery-'+viewport.width+'.json',JSON.stringify(report,null,2));
+  page.off('request',request);page.off('response',response);
+  await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}))
+ }
+}
 // Reproduce the missing APIs and CSS features seen in older mobile browsers.
 async function checkMobileFallbacks(){
- const phone=await auditContext({viewport:{width:360,height:728},deviceScaleFactor:2.4,isMobile:true,hasTouch:true});
+ const phone=await auditContext({viewport:{width:390,height:844},deviceScaleFactor:2.4,isMobile:true,hasTouch:true});
  try{
   await phone.addInitScript(()=>{
    delete AbortSignal.timeout;delete window.structuredClone;delete Crypto.prototype.randomUUID;
    delete Object.hasOwn;delete String.prototype.replaceAll;
   });
-  const mobile=await phone.newPage(),errors=[];
+  const mobile=await phone.newPage(),errors=[],auditGallery=monitorGrid(mobile);
   mobile.on('pageerror',err=>errors.push(err.message));
   // Exercise fallback declarations against candidate stylesheets before release.
   if(candidate)await mobile.route(/\/preview\/(?:style|calc)\.css(?:\?.*)?$/,route=>{
@@ -62,6 +109,8 @@ async function checkMobileFallbacks(){
   await mobile.locator('#cookie-decline').click();
   await mobile.locator('#sk-area').waitFor({timeout:45000});
   await mobile.locator('#grid .tile .photo').first().waitFor({timeout:45000});
+  await auditGallery();
+  await mobile.setViewportSize({width:360,height:728});
   await mobile.evaluate(()=>document.fonts.ready);
   const bounds=await mobile.evaluate(()=>{
    const el=s=>document.querySelector(s),rect=s=>el(s).getBoundingClientRect();
@@ -83,7 +132,8 @@ async function checkMobileFallbacks(){
 }
 let evidencePage;
 try{
- const context=await auditContext(),page=await context.newPage(),errors=[];
+ const context=await auditContext({viewport:{width:1440,height:900}}),page=await context.newPage(),errors=[];
+ const auditGallery=checkNewGrid?monitorGrid(page):null;
  evidencePage=page;
  page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR: '+e.message)});
  await page.goto(url,{waitUntil:'domcontentloaded'});
@@ -95,7 +145,7 @@ try{
  const gallerySelector=redesigned?'#grid .tile .photo':baseline?'#works-track .gallery-has-photos':'#pf-rail button';
  await page.locator(gallerySelector).first().waitFor({state:'attached',timeout:45000});
  if(redesigned){
-  if(candidate||!process.argv[4])await checkMobileFallbacks();
+  if(checkNewGrid){await auditGallery();await checkMobileFallbacks()}
   const lazy=await page.locator('#grid img').evaluateAll(es=>es.map(e=>e.loading));
   assert.equal(lazy.length,6,'Limit first render to six works');
   assert.ok(lazy.every(m=>m==='lazy'),'Gallery images must be lazy');
@@ -177,6 +227,7 @@ try{
   await first.click();
   await page.locator('#lightbox').waitFor({state:'visible'});
   await page.waitForFunction(()=>document.querySelector('#large')?.naturalWidth>0);
+  if(checkNewGrid)assert.equal(await page.locator('#large').evaluate(el=>new URL(el.currentSrc).searchParams.get('size')),'full');
   await page.keyboard.press('Escape');
   await page.locator('#lightbox').waitFor({state:'hidden'});
   await first.click();
@@ -201,6 +252,7 @@ try{
   assert.equal(await page.locator('#saved span').textContent(),'1');
   await page.locator('#picks [data-contact]').click();
   await page.locator('#chosen img').waitFor();
+  if(checkNewGrid)assert.equal(await page.locator('#chosen img').evaluate(el=>new URL(el.src).searchParams.get('size')),'thumb');
   await page.locator('#chosen button[aria-label^="Убрать"]').click();
   assert.equal(await page.locator('#chosen img').count(),0);
   assert.equal(await page.locator('#saved span').textContent(),'0');
@@ -289,7 +341,7 @@ try{
 
  if(!baseline){
   if(candidate||!process.argv[4])assert.equal(await page.locator('#published-rates').count(),0);
-  await page.waitForFunction(()=>{const images=[...document.images].filter(e=>!e.closest('#pf-rail')||e.hasAttribute('src'));for(const e of images)if(e.loading!=='eager')e.loading='eager';return images.length>0&&images.every(e=>e.complete&&e.naturalWidth>0);},{},{timeout:60000});
+  await page.waitForFunction(()=>{const images=[...document.images].filter(e=>!e.closest('#pf-rail,#grid')||e.hasAttribute('src'));for(const e of images)if(e.loading!=='eager')e.loading='eager';return images.length>0&&images.every(e=>e.complete&&e.naturalWidth>0);},{},{timeout:60000});
   const choices=[];
   for(const dpr of [1,2,3]){
    const mobile=await auditContext({viewport:{width:390,height:900},javaScriptEnabled:false,deviceScaleFactor:dpr});
