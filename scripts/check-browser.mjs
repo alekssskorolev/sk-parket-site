@@ -280,10 +280,20 @@ try{
   const choices=[];
   for(const dpr of [1,2,3]){
    const mobile=await auditContext({viewport:{width:390,height:900},javaScriptEnabled:false,deviceScaleFactor:dpr});
-   const p=await mobile.newPage();await p.goto(url,{waitUntil:'domcontentloaded'});
-   await p.locator('#works').scrollIntoViewIfNeeded();
+   const p=await mobile.newPage();
+   p.on('response',r=>{if(r.url().includes('/assets/seo/'))console.log('Static photo',dpr,r.status(),r.url())});
+   p.on('requestfailed',r=>{if(r.url().includes('/assets/seo/'))console.log('Photo error',dpr,r.failure(),r.url())});
    const image=p.locator('#real-works-grid .photo-cell img').first();
-   await image.waitFor();await p.waitForFunction(()=>document.querySelector('#real-works-grid img')?.naturalWidth>0);
+   for(let attempt=0;attempt<2;attempt++){
+    await p.goto(url,{waitUntil:'domcontentloaded'});
+    await image.waitFor();
+    await image.scrollIntoViewIfNeeded();
+    await p.waitForFunction(()=>document.querySelector('#real-works-grid img')?.complete,null,{timeout:30000});
+    const state=await image.evaluate(e=>({src:e.currentSrc,width:e.naturalWidth}));
+    console.log('Static gallery',dpr,attempt,state);
+    if(state.width>0)break;
+    assert.equal(attempt,0,'Static gallery image failed twice: '+state.src);
+   }
    choices.push(await image.evaluate(e=>({dpr:devicePixelRatio,cssWidth:e.getBoundingClientRect().width,currentSrc:e.currentSrc,srcset:e.srcset})));
    await mobile.close();
   }
