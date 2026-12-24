@@ -33,7 +33,8 @@
     .map(p=>[p.id,Object.prototype.hasOwnProperty.call(captions,p.name)?captions[p.name]:p.name]);
   const fmt = n => Math.round(n).toLocaleString('ru-RU').replace(/\u00a0/g,' ');
   const amount = ([min,max]) => min === max ? fmt(min)+' ₽' : fmt(min)+' – '+fmt(max)+' ₽';
-  const defaults = rates.presets.find(x => x.isDefault && x.active);
+  const presets = rates.presets.filter(p=>p.active);
+  const defaults = presets.find(p=>p.isDefault) || presets[0] || {id:'manual'};
   const get = id => root.querySelector('#sk-'+id);
   const safe = text => String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const options = (items, val) => items.filter(x => x.active).map(x =>
@@ -60,20 +61,20 @@
       <fieldset>
         <legend>Рисунок укладки</legend>
         <div class="sk-patterns">${patterns.map(([id,title])=>`
-          <label><input type="radio" name="sk-pattern" value="${safe(id)}" ${id===defaults.pattern?'checked':''}>
+          <label><input type="radio" name="sk-pattern" value="${safe(id)}" ${id===(defaults.pattern||rates.defaults.patterns)?'checked':''}>
           ${sample(id)}<span>${safe(title)}</span></label>`).join('')}
         </div>
       </fieldset>
       <div class="sk-fields">
         ${select('base','Что сейчас на полу',rates.bases,rates.defaults.bases)}
-        ${select('preset','Комплектация',[...rates.presets,{active:true,id:'manual',name:'Свой вариант'}],defaults.id)}
+        ${select('preset','Комплектация',[...presets,{active:true,id:'manual',name:'Свой вариант'}],defaults.id)}
       </div>
       <details id="sk-extras">
         <summary>Основание и материалы</summary>
         <div class="sk-fields">
-          ${select('foundation','Основание под паркет',rates.foundations,defaults.foundation)}
-          ${select('wood','Сорт паркета',rates.woods,defaults.wood)}
-          ${select('finish','Лак',rates.finishes,defaults.finish)}
+          ${select('foundation','Основание под паркет',rates.foundations,defaults.foundation||rates.defaults.foundations)}
+          ${select('wood','Сорт паркета',rates.woods,defaults.wood||rates.defaults.woods)}
+          ${select('finish','Лак',rates.finishes,defaults.finish||rates.defaults.finishes)}
         </div>
         <label class="sk-check"><input type="checkbox" id="sk-own"> Паркет уже куплен</label>
         <label class="sk-check"><input type="checkbox" id="sk-supplies"> Свои клей, лак и расходные материалы</label>
@@ -91,17 +92,15 @@
   const area = get('area'), range = get('range'), groups = get('groups');
   const pattern = () => root.querySelector('input[name="sk-pattern"]:checked').value;
   const setRadio = id => { root.querySelector('input[name="sk-pattern"][value="'+id+'"]').checked = true; };
-  const presetKeys = ['foundation','wood','finish'];
+  // Only the initial published defaults seed the materials. Switching kits
+  // changes just the wood and finish, never the installation choices.
+  const presetKeys = ['wood','finish'];
   const materials={};
-  function applyMaterials(p){
-    for(const key of ['glue','putty']){
-      const available=id=>rates.items.some(t=>t.active && t.kind==='material' && t.id===id);
-      if(available(p[key]))materials[key]=p[key];
-      else if(available(key))materials[key]=key;
-      else delete materials[key];
-    }
+  const available=id=>rates.items.some(t=>t.active && t.kind==='material' && t.id===id);
+  for(const key of ['glue','putty']){
+    if(available(defaults[key]))materials[key]=defaults[key];
+    else if(available(key))materials[key]=key;
   }
-  applyMaterials(defaults);
   let summary = '', lastSelection = null;
   function update() {
     const raw = area.value.trim().replace(',','.');
@@ -113,8 +112,7 @@
     get('foundation').parentElement.hidden = get('base').value === 'ready';
     get('finish').disabled = get('supplies').checked;
     get('wood').disabled = get('own').checked;
-    const preset = rates.presets.find(p => p.active && p.pattern===pattern() && presetKeys.every(k => !p[k]||p[k]===get(k).value) && ['glue','putty'].every(k=>!p[k]||p[k]===materials[k]));
-    get('preset').value = preset ? preset.id : 'manual';
+    const preset = presets.find(p=>p.id===get('preset').value);
     summary = '';
     if (!valid) {
       groups.textContent='';
@@ -167,9 +165,13 @@
   area.addEventListener('input',update);
   root.addEventListener('change', e => {
     if(e.target===get('preset')) {
-      const p = rates.presets.find(x=>x.id===e.target.value);
-      if(p) { applyMaterials(p); for(const key of presetKeys) if(p[key]) get(key).value=p[key]; if(p.pattern)setRadio(p.pattern); }
-      else { get('extras').open=true; return; }
+      const preset=presets.find(p=>p.id===e.target.value);
+      if(preset){
+        for(const key of presetKeys)if(preset[key])get(key).value=preset[key];
+      }else get('extras').open=true;
+    }else if(presetKeys.some(key=>e.target===get(key))){
+      const match=presets.find(p=>presetKeys.every(key=>p[key]===get(key).value));
+      get('preset').value=match?match.id:'manual';
     }
     if (e.target!==area && e.target!==range) update();
   });

@@ -84,6 +84,87 @@ function monitorGrid(page){
   await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}))
  }
 }
+async function checkPresets(page){
+ const result=await page.evaluate(async()=>{
+  const {config}=await window.skPublic.state;
+  const {calculate,normalizeConfig}=await import('/engine.js');
+  const rates=normalizeConfig(config);
+  const presets=rates.presets.filter(p=>p.active);
+  const patterns=rates.patterns.filter(p=>p.active&&!p.individual).slice(0,2);
+  const get=id=>document.getElementById('sk-'+id);
+  const initial=window.estimateSelection(),extras=get('extras').open;
+  function check(ok,why){if(!ok)throw Error('Preset check: '+why)}
+  function change(id,value){
+   const el=get(id);
+   if(el.type==='checkbox')el.checked=value;else el.value=value;
+   el.dispatchEvent(new Event(id==='area'?'input':'change',{bubbles:true}));
+  }
+  function current(){
+   const s=window.estimateSelection();
+   check((s.preset||'manual')===get('preset').value,'wrong selection sent to form');
+   const total=calculate(rates,s).total.map(n=>Math.round(n));
+   const shown=get('total').textContent.replace(/\s/g,'').match(/\d+/g).map(Number);
+   check(shown[0]===total[0]&&shown[shown.length-1]===total[1],'amount differs from engine');
+   return s;
+  }
+  function unchanged(before,after,allowed){
+   for(const k of new Set([...Object.keys(before),...Object.keys(after)])){
+    check(allowed.includes(k)||before[k]===after[k],'changed '+k);
+   }
+  }
+  const report=[];
+  try{
+   check(initial.preset===presets.find(p=>p.isDefault)?.id,'published default');
+   check(patterns.length===2,'two different patterns needed');
+   change('area','37');
+   for(const id of ['base','foundation']){
+    const alternate=[...get(id).options].find(o=>o.value!==initial[id]&&o.value!=='ready');
+    if(alternate)change(id,alternate.value);
+   }
+   const stable=current();
+   for(const p of presets){
+    const prices=[];
+    for(const pattern of patterns){
+     const radio=[...document.querySelectorAll('[name="sk-pattern"]')].find(r=>r.value===pattern.id);
+     const before=current();radio.click();
+     unchanged(before,current(),['pattern']);
+     change('preset',p.id);
+     const s=current();
+     unchanged(stable,s,['wood','finish','pattern','preset']);
+     check(s.preset===p.id&&s.pattern===pattern.id&&s.wood===p.wood&&s.finish===p.finish,'wrong pair or pattern for '+p.id);
+     prices.push({pattern:s.pattern,total:get('total').textContent});
+    }
+    const label=id=>get(id).selectedOptions[0].textContent;
+    report.push({preset:p.name,isDefault:!!p.isDefault,woodId:p.wood,wood:label('wood'),finishId:p.finish,finish:label('finish'),prices});
+   }
+   change('own',true);change('supplies',true);
+   const owned=current();
+   change('preset',presets[0].id);
+   unchanged(owned,current(),['preset','wood','finish']);
+   change('own',false);change('supplies',false);
+   change('preset','manual');
+   const manual=current();
+   window.setPattern(patterns[0].id);
+   unchanged(manual,current(),['pattern']);
+   const other=rates.finishes.find(f=>f.active&&!presets.some(p=>p.wood===manual.wood&&p.finish===f.id));
+   if(other){
+    change('finish',other.id);
+    const pair=current();check(!pair.preset&&pair.finish===other.id,'custom finish');
+    window.setPattern(patterns[1].id);
+    unchanged(pair,current(),['pattern']);
+    change('finish',presets[0].finish);
+    check(current().preset===presets[0].id,'matching pair');
+   }
+  }finally{
+   change('own',initial.ownParquet);change('supplies',initial.ownSupplies);
+   change('area',String(initial.area));change('base',initial.base);change('foundation',initial.foundation);
+   change('preset',initial.preset||'manual');window.setPattern(initial.pattern);get('extras').open=extras;
+  }
+  unchanged(initial,current(),[]);
+  return report;
+ });
+ console.log('Published presets',JSON.stringify(result));
+}
 // Reproduce the missing APIs and CSS features seen in older mobile browsers.
 async function checkMobileFallbacks(){
  const phone=await auditContext({viewport:{width:390,height:844},deviceScaleFactor:2.4,isMobile:true,hasTouch:true});
@@ -145,7 +226,7 @@ try{
  const gallerySelector=redesigned?'#grid .tile .photo':baseline?'#works-track .gallery-has-photos':'#pf-rail button';
  await page.locator(gallerySelector).first().waitFor({state:'attached',timeout:45000});
  if(redesigned){
-  if(checkNewGrid){await auditGallery();await checkMobileFallbacks()}
+  if(checkNewGrid){await auditGallery();await checkPresets(page);await checkMobileFallbacks()}
   const lazy=await page.locator('#grid img').evaluateAll(es=>es.map(e=>e.loading));
   assert.equal(lazy.length,6,'Limit first render to six works');
   assert.ok(lazy.every(m=>m==='lazy'),'Gallery images must be lazy');
@@ -263,7 +344,10 @@ try{
   await page.keyboard.press('Escape');
   await first.click();
   const workNumber=Number(await page.locator('#grid .round').first().getAttribute('data-id'));
+  const kit=()=>page.evaluate(()=>{const {pattern,...rest}=window.estimateSelection();return rest});
+  const beforeGallery=checkNewGrid?await kit():null;
   await page.locator('#use').click();
+  if(checkNewGrid)assert.deepEqual(await kit(),beforeGallery,'Gallery changes pattern only');
   await page.locator('#sk-discuss').click();
   await page.locator('#chosen img').waitFor();
   assert.match(await page.locator('#estimate').textContent(),/40 м²/);
