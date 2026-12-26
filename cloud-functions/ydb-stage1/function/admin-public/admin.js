@@ -1,6 +1,5 @@
 import {itemSection,itemSections,newItem} from '/gallery-admin.js?module=item-sections';
 import {createPriceSyncAdmin} from '/gallery-admin.js?module=price-sync';
-import {createHeroAdmin} from '/gallery-admin.js?module=hero';
 import {createGalleryAdmin} from '/gallery-admin.js';
 import {exportLead,exportLeadCsv} from '/lead-export.js';
 import {validateConfig,calculate,normalizeConfig,isChemical,materialData,updateMaterialRate,calculationExclusions,estimateGroup} from '/engine.js';
@@ -10,7 +9,7 @@ let csrf='',state=null,c=null,dirty=false,section='leads',editing=null,leadPage=
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 let toastTimer;function toast(message,error=false){$('toast').textContent=message;$('toast').className=error?'error':'';$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,7000)}
 async function api(url,method='GET',data){const r=await fetch(url,{method,headers:{...(data?{'Content-Type':'application/json'}:{}),...(csrf?{'X-CSRF-Token':csrf}:{})},body:data?JSON.stringify(data):undefined});const b=await r.json();if(!r.ok){if(r.status===401&&url!=='/api/login'){$('login').hidden=false;$('app').hidden=true;csrf='';$('password').value=''}throw Error(b.error||'Ошибка соединения')}return b}
-const galleryAdmin=createGalleryAdmin({api,toast}),heroAdmin=createHeroAdmin({api,toast});let settingsTab='notifications';
+const galleryAdmin=createGalleryAdmin({api,toast});
 const priceSyncAdmin=createPriceSyncAdmin({api,toast,canChange:()=>!dirty,onChanged:async()=>{if(!dirty)await load()},onManual:async(item)=>{await load();const collection=item?.collection||'items',itemId=item?.itemId||'glue',found=c[collection]?.find(x=>x.id===itemId);section=collection==='items'?(found?itemSection(found):'glues'):collection;render();if(found){if(collection==='woods'){const row=document.querySelector('#content tr[data-item-id="'+found.id+'"]');const input=row?.querySelector('input[type=number]');if(row)row.scrollIntoView({block:'center'});if(input){input.focus();input.select()}}else edit(collection,found)}}});
 const syncedKeys=new Set(['woods/rustic','woods/natur','woods/radial','items/glue','finishes/eco','finishes/premium','finishes/royalmatt','items/putty','items/primer']);
 function guarded(fn){return async(...args)=>{try{await fn(...args)}catch(e){toast(e.message,true)}}}
@@ -21,16 +20,67 @@ async function save(){validateConfig(c);const s=await api('/api/admin/config','P
 async function start(){await load();$('login').hidden=true;$('app').hidden=false;await refreshCount()}
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{const s=await api('/api/login','POST',{password:$('password').value});$('password').value='';csrf=s.csrf;$('login-error').textContent='';await start()}catch(e){$('login-error').textContent=e.message}finally{b.disabled=false}});
 $('admin-brand').onclick=e=>{e.preventDefault();location.reload()};
-$('logout').onclick=guarded(async()=>{if((dirty||galleryAdmin.hasChanges()||heroAdmin.hasChanges())&&!confirm('Несохранённые изменения будут потеряны. Выйти?'))return;await api('/api/logout','POST',{});location.reload()});
-for(const [heading,ids] of [['Заявки',['leads','price-sync']],['Паркет',['woods']],['Материалы',['items','glues','primers','putties','finishes']],['Работы',['work','patterns']],['Комплектация и пол',['presets','bases','foundations']],['Настройки расчёта',['rules','history']],['Сайт и управление',['gallery','settings']]]){const group=el('div',undefined,'nav-group');group.append(el('h2',heading,'nav-group-title'));for(const id of ids){const b=el('button',labels[id]);b.dataset.section=id;b.title=labels[id];b.onclick=()=>{if(galleryAdmin.isBusy()||heroAdmin.isBusy()||priceSyncAdmin.isBusy()){toast('Дождитесь завершения загрузки',true);return}if(heroAdmin.hasChanges()&&id!=='settings'&&!confirm('В фоне есть несохранённые изменения. Перейти в другой раздел?'))return;section=id;if(id==='leads'){leadFilter='active';leadSearch=''}render()};group.append(b)}$('navigation').append(group)}
-window.addEventListener('beforeunload',e=>{if(dirty||galleryAdmin.hasChanges()||heroAdmin.hasChanges()){e.preventDefault();e.returnValue=''}});
+$('logout').onclick=guarded(async()=>{if((dirty||galleryAdmin.hasChanges())&&!confirm('Несохранённые изменения будут потеряны. Выйти?'))return;await api('/api/logout','POST',{});location.reload()});
+const sections=[
+ ['Заявки',['leads']],
+ ['Паркет',['woods']],
+ ['Материалы',['items','glues','primers','putties','finishes']],
+ ['Работы',['work','patterns']],
+ ['Калькулятор',['presets','bases','foundations','rules']],
+ ['Обновление цен',['price-sync']],
+ ['История цен',['history']],
+ ['Примеры работ',['gallery']],
+ ['Настройки',['settings']]
+];
+function menu(open){
+ $('app').classList.toggle('menu-open',open);
+ $('menu-toggle').setAttribute('aria-expanded',String(open));
+}
+$('menu-toggle').onclick=()=>menu(!$('app').classList.contains('menu-open'));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('app').classList.contains('menu-open')){menu(false);$('menu-toggle').focus()}});
+function navigate(id){
+ if(galleryAdmin.isBusy()||priceSyncAdmin.isBusy()){toast('Дождитесь завершения загрузки',true);return}
+ menu(false);
+ section=id;
+ if(id==='leads'){leadFilter='active';leadSearch=''}
+ render();
+ window.scrollTo(0,0);
+}
+for(const [name,[id]] of sections){
+ if(id==='woods'||id==='gallery')$('navigation').append(el('h2',id==='woods'?'Каталог':'Сайт','nav-group-title'));
+ const b=el('button',name);
+ b.dataset.section=id;
+ b.onclick=()=>navigate(id);
+ $('navigation').append(b);
+}
+function renderNavigation(){
+ const [name,ids]=sections.find(([,keys])=>keys.includes(section));
+ for(const b of $('navigation').querySelectorAll('button')){
+  const active=b.dataset.section===ids[0];
+  b.classList.toggle('active',active);
+  if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+ }
+ $('title').textContent=name;
+ const tabs=$('section-tabs');
+ tabs.replaceChildren();
+ tabs.hidden=ids.length===1;
+ if(!tabs.hidden)for(const id of ids){
+  const b=el('button',id==='presets'?'Комплектации':labels[id],id===section?'active':'');
+  b.dataset.section=id;
+  if(id===section)b.setAttribute('aria-current','page');
+  b.onclick=()=>navigate(id);
+  tabs.append(b);
+ }
+ if(!tabs.hidden)tabs.scrollLeft=tabs.querySelector('.active').offsetLeft-12;
+}
+window.addEventListener('beforeunload',e=>{if(dirty||galleryAdmin.hasChanges()){e.preventDefault();e.returnValue=''}});
 function field(parent,label,value,type='text',hint=''){const l=el('label',label),i=el(type==='textarea'?'textarea':'input');if(type!=='textarea')i.type=type;i.value=value??'';if(type==='number'){i.min='0';i.step='any'}l.append(i);if(hint)l.append(el('small',hint));parent.append(l);return i}
 function select(parent,label,value,options){const l=el('label',label),s=el('select');for(const [v,n] of options){const o=el('option',n);o.value=v;s.append(o)}s.value=value;l.append(s);parent.append(l);return s}
 function check(parent,label,value){const l=el('label',undefined,'check'),i=el('input');i.type='checkbox';i.checked=!!value;l.append(i,el('span',label));parent.append(l);return i}
 function recipes(parent,selected){parent.append(el('h3','Что включать в расчёт'));parent.append(el('p','Отметьте нужные работы и материалы. Повторяющиеся позиции считаются один раз.','muted'));const d=el('div',undefined,'recipe'),map=new Map();c.items.forEach(x=>{const i=check(d,x.name+(x.active?'':' (отключено)'),selected.includes(x.id));i.disabled=!x.active;map.set(x.id,i)});parent.append(d);return ()=>[...map].filter(([,i])=>i.checked).map(([id])=>id)}
-function render(){if(!c)return;document.querySelectorAll('nav button').forEach(b=>{const active=b.dataset.section===section;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});$('title').textContent=labels[section];$('intro').hidden=section==='leads';$('dirty').hidden=['leads','price-sync','gallery','settings'].includes(section);$('save-bar').hidden=['leads','price-sync','history','gallery','settings'].includes(section);$('content').replaceChildren();
+function render(){if(!c)return;renderNavigation();$('intro').hidden=section==='leads';$('dirty').hidden=['leads','price-sync','gallery','settings'].includes(section);$('save-bar').hidden=['leads','price-sync','history','gallery','settings'].includes(section);$('content').replaceChildren();
  if(section==='price-sync'){$('intro').textContent='Проверка и автоматическое обновление цен материалов из магазинов.';priceSyncAdmin.mount($('content')).catch(e=>toast(e.message,true));return}
- if(section==='settings'){$('intro').textContent='Оформление сайта и уведомления о заявках.';renderSettings();return}
+ if(section==='settings'){$('intro').textContent='Выберите, куда получать новые заявки.';renderSettings();return}
  if(section==='gallery'){$('intro').textContent='У каждой категории свой порядок. Перетащите фото на нужное место или нажмите на него и укажите позицию. Сайт изменится только после публикации.';galleryAdmin.mount($('content')).catch(e=>toast(e.message,true));return}
  if(section==='leads'){$('intro').textContent='';showLeads();return}
  if(section==='history'){$('intro').textContent='Предыдущую версию можно вернуть в черновик, проверить и снова опубликовать.';history();return}
@@ -210,7 +260,12 @@ function updateLeadBoard(){const counts=leadCounts();if($('lead-income'))$('lead
 function renderLeadBoard(){const p=$('content');p.replaceChildren();const counts=leadCounts();
  const summary=el('div',undefined,'lead-summary');for(const [key,label] of [['all','Все'],['new','Новые'],['progress','В работе'],['completed','Выполнено'],['closed','Закрытые']]){const b=el('button',undefined,'summary-tile '+key+(leadFilter===key?' selected':''));b.dataset.leadCount=key;b.append(el('strong',String(counts[key])),el('span',label));b.onclick=()=>{leadFilter=key;renderLeadBoard()};summary.append(b)}p.append(summary);
  const toolbar=el('div',undefined,'leads-toolbar'),income=el('button',incomeLabel(),'quiet');income.id='lead-income';income.onclick=guarded(openIncome);
- const search=el('input');search.type='search';search.placeholder='Имя, телефон или текст заявки';search.setAttribute('aria-label','Поиск заявок');search.value=leadSearch;search.oninput=()=>{leadSearch=search.value;renderLeadCards()};const runSearch=()=>{leadSearch=search.value;renderLeadCards()};search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();runSearch()}};toolbar.append(search,income);p.append(toolbar);const grid=el('div',undefined,'lead-grid');grid.id='lead-grid';p.append(grid);renderLeadCards();}
+ const search=el('input');search.type='search';search.placeholder='Имя, телефон или текст заявки';search.setAttribute('aria-label','Поиск заявок');search.value=leadSearch;search.oninput=()=>{leadSearch=search.value;renderLeadCards()};const runSearch=()=>{leadSearch=search.value;renderLeadCards()};search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();runSearch()}};toolbar.append(search,income);p.append(toolbar);
+ const headings=el('div',undefined,'lead-columns');
+ headings.setAttribute('aria-hidden','true');
+ for(const title of ['Заявка','Клиент','Укладка','Смета','Статус'])headings.append(el('span',title));
+ p.append(headings);
+ const grid=el('div',undefined,'lead-grid');grid.id='lead-grid';p.append(grid);renderLeadCards();}
 function renderLeadCards(){const grid=$('lead-grid');if(!grid)return;grid.replaceChildren();const rank={new:0,progress:1,completed:2,closed:3};const q=leadSearch.trim().toLowerCase();const rows=leadRows.filter(x=>(leadFilter==='all'||leadFilter==='active'&&['new','progress'].includes(x.status)||x.status===leadFilter)&&(!q||(x.id+' '+(x.name||'')+' '+x.phone+' '+x.comment+' '+(x.note||'')).toLowerCase().includes(q))).sort((a,b)=>rank[a.status]-rank[b.status]||new Date(b.created)-new Date(a.created)||String(b.id).localeCompare(String(a.id)));
  if(!rows.length){grid.append(el('div',leadRows.length?'Нет заявок по выбранному фильтру.':'Заявок пока нет. Здесь появятся обращения с сайта.','panel empty-leads'));return}
  for(const x of rows){const card=el('article',undefined,'lead-tile '+x.status),body=el('div',undefined,'lead-body');card.tabIndex=0;card.setAttribute('aria-label','Заявка №'+x.id);const top=el('div',undefined,'lead-top');const date=el('time',new Date(x.created).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}));date.dateTime=x.created;top.append(el('span','№ '+x.id),date);const summary=x.estimateSummary;body.append(top,phoneLink(leadPhone(x)),el('p',summary?(summary.partial?'Известная часть: ':'')+range(summary.total):'Расчёт не приложен','lead-estimate'));if(x.name)body.insertBefore(el('p',x.name,'lead-client-name'),body.querySelector('.lead-phone'));for(const [selector,kind] of [['.lead-client-name','person'],['.lead-phone','phone'],['.lead-estimate','wallet']]){const row=body.querySelector(selector);if(row){const text=el('span',row.textContent,'lead-value-text');row.replaceChildren(leadValueIcon(kind),text);row.classList.add('lead-value')}}if(x.comment?.trim())body.append(el('p',x.comment,'lead-description'));if(summary)body.append(el('p',summary.area+' м² · '+summary.pattern,'muted'));if(x.note){const note=el('div',undefined,'lead-master-note');note.append(el('span','Заметка мастера'),el('p',x.note));body.append(note)}card.append(body);const status=select(card,'',x.status,Object.entries(statusLabel));status.setAttribute('aria-label','Статус заявки №'+x.id);status.onchange=guarded(async()=>{status.disabled=true;try{if(status.value==='completed'){status.value=x.status;await editRevenue(x,x.note||'');return}await api('/api/admin/leads/'+x.id,'PATCH',{status:status.value,note:x.note||'',expectedRevision:x.revision??0,expectedUpdated:x.updated});await showLeads();await refreshCount();toast('Статус заявки обновлён')}catch(e){status.value=x.status;throw e}finally{status.disabled=false}});card.onclick=e=>{if(!e.target.closest('a,select,label,button,input'))guarded(()=>openLead(x.id))()};card.onkeydown=e=>{if(e.target===card&&(e.key==='Enter'||e.key===' ')){e.preventDefault();guarded(()=>openLead(x.id))()}};grid.append(card)}}
@@ -253,9 +308,7 @@ addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'
 try{const s=await api('/api/session');csrf=s.csrf;await start()}catch{/* Login screen; no data accessible without session. */}
 
 function renderSettings(){
- const p=$('content');p.replaceChildren();const tabs=el('div',undefined,'hero-editor-tabs');
- for(const [key,title]of [['notifications','Уведомления'],['hero','Фон первого экрана']]){const b=el('button',title,'quiet');b.setAttribute('aria-pressed',String(settingsTab===key));b.onclick=()=>{if(heroAdmin.isBusy())return;settingsTab=key;renderSettings()};tabs.append(b)}p.append(tabs);const body=el('div');p.append(body);
- if(settingsTab==='hero')heroAdmin.mount(body).catch(e=>toast(e.message,true));else body.append(el('h2','Уведомления о заявках'),emailTools(),maxTools(),telegramTools(),notificationTools());
+ $('content').replaceChildren(el('h2','Уведомления о заявках'),emailTools(),maxTools(),telegramTools(),notificationTools());
 }
 function emailTools(){
  const box=el('section',undefined,'telegram-tools email-tools');box.setAttribute('aria-label','Уведомления по почте');
